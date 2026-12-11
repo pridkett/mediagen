@@ -1,0 +1,91 @@
+// Package mcpserver exposes the tool registry over MCP.
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/pridkett/mediagen/internal/config"
+	"github.com/pridkett/mediagen/internal/tool"
+)
+
+// Instructions are sent to MCP clients when they connect.
+const Instructions = `mediagen generates images, music, sound effects and speech through simple-llm-proxy.
+Every tool's input schema documents every field, enum and default of the upstream API.
+Outputs are written to files on the machine running this server; results give the absolute path,
+a JSON sidecar recording the request, provider metadata, and (for images) a small preview you can look at.
+Call list_models to see the model aliases available. Use output_subdir and output_name to organise files.`
+
+// New builds a server with every registered tool.
+func New(env *tool.Env, version string) *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: "mediagen", Title: "mediagen", Version: version},
+		&mcp.ServerOptions{Instructions: Instructions})
+
+	// Best effort: put the live alias list into each model description.
+	var models []string
+	if config.Raw("MEDIAGEN_PROXY_KEY") != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		m, err := env.Proxy.Models(ctx)
+		cancel()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "mediagen: could not list proxy models (schemas won't list aliases): %v\n", err)
+		}
+		models = m
+	}
+
+	for _, t := range tool.All() {
+		t := t
+		openWorld := true
+		destructive := false
+		s.AddTool(&mcp.Tool{
+			Name:        t.Name,
+			Title:       t.Title,
+			Description: t.Description,
+			InputSchema: t.InputSchema(models),
+			Annotations: &mcp.ToolAnnotations{
+				Title:           t.Title,
+				ReadOnlyHint:    t.ReadOnly,
+				DestructiveHint: &destructive,
+				OpenWorldHint:   &openWorld,
+			},
+		}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			res, err := t.Call(ctx, env, req.Params.Arguments)
+			if err != nil {
+				r := &mcp.CallToolResult{}
+				r.SetError(err)
+				return r, nil
+			}
+			return render(res), nil
+		})
+	}
+	return s
+}
+
+// render turns a Result into MCP content: a JSON summary, then a preview
+// image for each image file.
+func render(res *tool.Result) *mcp.CallToolResult {
+	summary, _ := json.MarshalIndent(res, "", "  ")
+	out := &mcp.CallToolResult{
+		Content: []mcp.Content{&mcp.TextContent{Text: string(summary)}},
+	}
+	var structured map[string]any
+	if json.Unmarshal(summary, &structured) == nil {
+		out.StructuredContent = structured
+	}
+	for _, f := range res.Files {
+		if len(f.Preview) > 0 {
+			out.Content = append(out.Content, &mcp.ImageContent{Data: f.Preview, MIMEType: "image/jpeg"})
+		}
+	}
+	return out
+}
+
+// Serve runs over stdio until the client disconnects.
+func Serve(ctx context.Context, env *tool.Env, version string) error {
+	return New(env, version).Run(ctx, &mcp.StdioTransport{})
+}

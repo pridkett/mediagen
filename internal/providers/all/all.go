@@ -1,0 +1,8 @@
+// Package all links in every provider. Add a provider by importing it here.
+package all
+
+import (
+	_ "github.com/pridkett/mediagen/internal/providers/elevenlabs"
+	_ "github.com/pridkett/mediagen/internal/providers/openai"
+	_ "github.com/pridkett/mediagen/internal/providers/proxyinfo"
+)
