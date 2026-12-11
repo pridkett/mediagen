@@ -1,0 +1,71 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "text"
+  ],
+  "properties": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Describe the sound: source, action, material, space and mood, e.g. \"heavy wooden tavern door creaks open, iron hinges, small stone room\". Name a style for UI sounds (\"retro 8-bit coin pickup\")."
+    },
+    "duration_seconds": {
+      "type": "number",
+      "minimum": 0.5,
+      "maximum": 30,
+      "description": "Length in seconds, 0.5 to 30. Omit to let the model choose from the prompt."
+    },
+    "prompt_influence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0.3,
+      "description": "0 to 1. Higher follows the prompt more literally with less variation; lower is more creative."
+    },
+    "loop": {
+      "type": "boolean",
+      "default": false,
+      "description": "Make a seamlessly looping sound (ambiences, engine hums). eleven_text_to_sound_v2 and later."
+    },
+    "output_format": {
+      "type": "string",
+      "enum": [
+        "mp3_22050_32",
+        "mp3_24000_48",
+        "mp3_44100_32",
+        "mp3_44100_64",
+        "mp3_44100_96",
+        "mp3_44100_128",
+        "mp3_44100_192",
+        "opus_48000_32",
+        "opus_48000_64",
+        "opus_48000_96",
+        "opus_48000_128",
+        "opus_48000_192",
+        "pcm_8000",
+        "pcm_16000",
+        "pcm_22050",
+        "pcm_24000",
+        "pcm_32000",
+        "pcm_44100",
+        "pcm_48000",
+        "wav_8000",
+        "wav_16000",
+        "wav_22050",
+        "wav_24000",
+        "wav_32000",
+        "wav_44100",
+        "wav_48000",
+        "ulaw_8000",
+        "alaw_8000"
+      ],
+      "default": "mp3_44100_128",
+      "description": "Audio encoding as codec_samplerate_bitrate. mp3 is the safe choice; opus_48000_* gives small files (saved as .opus, Ogg container); wav_* is uncompressed with a header; pcm_* is raw 16-bit little-endian mono with no header. 192 kbps mp3 needs the Creator tier, 44.1 kHz pcm/wav needs Pro."
+    },
+    "extra": {
+      "type": "object",
+      "description": "Escape hatch: extra fields merged verbatim into the upstream JSON body, for API parameters newer than this schema."
+    }
+  }
+}

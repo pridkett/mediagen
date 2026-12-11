@@ -1,0 +1,163 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "text",
+    "voice_id"
+  ],
+  "properties": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The words to speak. v3-style models also take inline audio tags such as [whispers] or [laughs]."
+    },
+    "voice_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ElevenLabs voice ID (from the ElevenLabs voice library or your account's voices, e.g. \"JBFqnCBsd6RMkjVDRZzb\")."
+    },
+    "language_code": {
+      "type": "string",
+      "pattern": "^[a-z]{2}$",
+      "description": "ISO 639-1 language to enforce, when the model supports it."
+    },
+    "voice_settings": {
+      "type": "object",
+      "description": "Per-request voice overrides.",
+      "properties": {
+        "stability": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.5,
+          "description": "Lower is more expressive and varied; higher is steadier."
+        },
+        "similarity_boost": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.75,
+          "description": "How closely to match the original voice."
+        },
+        "style": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0,
+          "description": "Style exaggeration; above 0 adds latency."
+        },
+        "speed": {
+          "type": "number",
+          "minimum": 0.7,
+          "maximum": 1.2,
+          "default": 1,
+          "description": "Speaking rate; below 1 is slower."
+        },
+        "use_speaker_boost": {
+          "type": "boolean",
+          "default": true,
+          "description": "Boost similarity to the speaker; adds latency."
+        }
+      }
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "description": "Best-effort determinism."
+    },
+    "previous_text": {
+      "type": "string",
+      "description": "Text spoken just before this, for natural continuity across clips."
+    },
+    "next_text": {
+      "type": "string",
+      "description": "Text spoken just after this, for natural continuity."
+    },
+    "apply_text_normalization": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "on",
+        "off"
+      ],
+      "default": "auto",
+      "description": "Spell out numbers, dates and abbreviations."
+    },
+    "audio_effects": {
+      "type": "object",
+      "description": "Post effects. IDs come from ElevenLabs' audio-effects catalog. Reverb or non-zero pan fails with pcm/ulaw/alaw output.",
+      "properties": {
+        "filter_preset_id": {
+          "type": "string",
+          "description": "e.g. \"phone\", \"old_radio\"."
+        },
+        "environment_id": {
+          "type": "string",
+          "description": "Reverb space, e.g. \"small_room\", \"hall\"."
+        },
+        "send_level": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "distance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "background_noise_id": {
+          "type": "string",
+          "description": "e.g. \"cafe\", \"keyboard\"."
+        },
+        "pan": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1,
+          "default": 0
+        }
+      }
+    },
+    "output_format": {
+      "type": "string",
+      "enum": [
+        "mp3_22050_32",
+        "mp3_24000_48",
+        "mp3_44100_32",
+        "mp3_44100_64",
+        "mp3_44100_96",
+        "mp3_44100_128",
+        "mp3_44100_192",
+        "opus_48000_32",
+        "opus_48000_64",
+        "opus_48000_96",
+        "opus_48000_128",
+        "opus_48000_192",
+        "pcm_8000",
+        "pcm_16000",
+        "pcm_22050",
+        "pcm_24000",
+        "pcm_32000",
+        "pcm_44100",
+        "pcm_48000",
+        "wav_8000",
+        "wav_16000",
+        "wav_22050",
+        "wav_24000",
+        "wav_32000",
+        "wav_44100",
+        "wav_48000",
+        "ulaw_8000",
+        "alaw_8000"
+      ],
+      "default": "mp3_44100_128",
+      "description": "Audio encoding as codec_samplerate_bitrate. mp3 is the safe choice; opus_48000_* gives small files (saved as .opus, Ogg container); wav_* is uncompressed with a header; pcm_* is raw 16-bit little-endian mono with no header. 192 kbps mp3 needs the Creator tier, 44.1 kHz pcm/wav needs Pro."
+    },
+    "extra": {
+      "type": "object",
+      "description": "Escape hatch: extra fields merged verbatim into the upstream JSON body, for API parameters newer than this schema."
+    }
+  }
+}

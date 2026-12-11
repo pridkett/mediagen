@@ -1,0 +1,9 @@
+# build outputs: never commit binaries
+/mediagen
+/dist/
+/bin/
+*.exe
+# generated media
+/generated/
+/out/
+.env
