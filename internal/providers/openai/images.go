@@ -1,5 +1,5 @@
 // Package openai adds OpenAI image generation and editing, called through
-// simple-llm-proxy's /v1/images routes.
+// simple-llm-proxy's /v1/images routes or OpenAI's own, which are the same.
 package openai
 
 import (
@@ -11,10 +11,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 
+	"github.com/pridkett/mediagen/internal/api"
 	"github.com/pridkett/mediagen/internal/config"
-	"github.com/pridkett/mediagen/internal/proxy"
+	"github.com/pridkett/mediagen/internal/diag"
 	"github.com/pridkett/mediagen/internal/tool"
 )
 
@@ -25,6 +27,7 @@ var generateSchema []byte
 var editSchema []byte
 
 var imageModel = &tool.ModelSpec{
+	Provider: config.OpenAI, Direct: "gpt-image-2.6-flare",
 	Env:  "MEDIAGEN_IMAGE_MODEL",
 	Hint: "Use an OpenAI image alias such as gpt-image-2.6-sunburst.",
 	Match: func(m string) bool {
@@ -42,8 +45,13 @@ func init() {
 			"a JSON sidecar with the request, usage metadata, and a small preview of each image. " +
 			"Tips: state the medium and style explicitly, put any text to render in quotes, use background " +
 			"\"transparent\" with png/webp for sprites and icons, and use size to set the aspect ratio.",
-		Aliases:     []string{"image", "img"},
-		Schema:      generateSchema,
+		Aliases: []string{"image", "img"},
+		Schema:  generateSchema,
+		Examples: []tool.Example{
+			{Note: "small and cheap, for a first test", Payload: `{"prompt":"a red pixel-art heart icon, black background","size":"1024x1024","quality":"low"}`},
+			{Note: "a wide image at high quality", Payload: `{"prompt":"a neon harbour city at night, 1990s adventure-game painting","size":"1536x1024","quality":"high"}`},
+			{Note: "four sprites with transparent backgrounds", Payload: `{"prompt":"16-colour pixel-art healing potion, centred, no shadow","background":"transparent","n":4,"output_subdir":"sprites","output_name":"potion"}`},
+		},
 		Model:       imageModel,
 		WritesFiles: true,
 		Run:         generate,
@@ -55,12 +63,54 @@ func init() {
 			"references, products), with an OpenAI image model through simple-llm-proxy. Give local file paths. " +
 			"Use mask (transparent = repaint) for inpainting, or markup for hand-drawn guidance. Output is saved " +
 			"like image_generate.",
-		Aliases:     []string{"edit"},
-		Schema:      editSchema,
+		Aliases: []string{"edit"},
+		Schema:  editSchema,
+		Check:   checkFiles,
+		Examples: []tool.Example{
+			{Note: "change one image", Payload: `{"prompt":"the same knight, now holding a lantern","images":["knight.png"]}`},
+			{Note: "combine references", Payload: `{"prompt":"the character in image 1 wearing the armor from image 2","images":["hero.png","armor.png"],"input_fidelity":"high"}`},
+			{Note: "repaint only where the mask is transparent", Payload: `{"prompt":"an open window with moonlight","images":["room.png"],"mask":"window-mask.png"}`},
+		},
 		Model:       imageModel,
 		WritesFiles: true,
 		Run:         edit,
 	})
+}
+
+// checkFiles reports every input file that can't be read, before uploading.
+func checkFiles(args tool.Args) error {
+	if args.Has("mask") && args.Has("markup") {
+		return &diag.Error{Code: "invalid_payload", Message: "mask and markup cannot be combined (nothing was sent)",
+			Fixes: []string{"Use mask to repaint an exact area, or markup for drawn guidance, not both."},
+			Help:  "mediagen help edit", Exit: diag.ExitUsage}
+	}
+	var paths []string
+	images, _ := args["images"].([]any)
+	for _, p := range images {
+		paths = append(paths, p.(string))
+	}
+	for _, k := range []string{"mask", "markup"} {
+		if p := args.String(k); p != "" {
+			paths = append(paths, p)
+		}
+	}
+	var bad []string
+	for _, p := range paths {
+		if st, err := os.Stat(config.ExpandHome(p)); err != nil {
+			bad = append(bad, err.Error())
+		} else if st.IsDir() {
+			bad = append(bad, p+" is a directory")
+		}
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	wd, _ := os.Getwd()
+	return &diag.Error{Code: "input_file_unreadable", Message: "cannot read input files (nothing was sent): " + strings.Join(bad, "; "),
+		Details: map[string]any{"files": bad, "working_directory": wd},
+		Causes:  []string{"Relative paths start from mediagen's working directory. For an MCP server that is wherever its client started it."},
+		Fixes:   []string{"Use absolute paths. URLs are not accepted; download the image first."},
+		Help:    "mediagen help edit", Exit: diag.ExitUsage}
 }
 
 // local-only fields that are never sent upstream
@@ -72,7 +122,7 @@ func generate(ctx context.Context, env *tool.Env, args tool.Args) (*tool.Result,
 	if isDallE(args.String("model")) {
 		body["response_format"] = "b64_json"
 	}
-	resp, err := env.Proxy.PostJSON(ctx, "/v1/images/generations", nil, body)
+	resp, err := env.API(config.OpenAI).PostJSON(ctx, "/v1/images/generations", nil, body)
 	if err != nil {
 		return nil, err
 	}
@@ -92,22 +142,22 @@ func edit(ctx context.Context, env *tool.Env, args tool.Args) (*tool.Result, err
 			fields[k] = string(b)
 		}
 	}
-	var files []proxy.FilePart
+	var files []api.FilePart
 	images, _ := args["images"].([]any)
 	field := "image"
 	if len(images) > 1 {
 		field = "image[]"
 	}
 	for _, p := range images {
-		files = append(files, proxy.FilePart{Field: field, Path: config.ExpandHome(p.(string))})
+		files = append(files, api.FilePart{Field: field, Path: config.ExpandHome(p.(string))})
 	}
 	if m := args.String("mask"); m != "" {
-		files = append(files, proxy.FilePart{Field: "mask", Path: config.ExpandHome(m)})
+		files = append(files, api.FilePart{Field: "mask", Path: config.ExpandHome(m)})
 	}
 	if m := args.String("markup"); m != "" {
-		files = append(files, proxy.FilePart{Field: "markup", Path: config.ExpandHome(m)})
+		files = append(files, api.FilePart{Field: "markup", Path: config.ExpandHome(m)})
 	}
-	resp, err := env.Proxy.PostMultipart(ctx, "/v1/images/edits", fields, files)
+	resp, err := env.API(config.OpenAI).PostMultipart(ctx, "/v1/images/edits", fields, files)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +194,7 @@ var formatMIME = map[string]string{
 	"png": "image/png", "webp": "image/webp", "jpeg": "image/jpeg", "gif": "image/gif", "svg": "image/svg+xml",
 }
 
-func saveImages(ctx context.Context, env *tool.Env, args tool.Args, request map[string]any, resp *proxy.Response) (*tool.Result, error) {
+func saveImages(ctx context.Context, env *tool.Env, args tool.Args, request map[string]any, resp *api.Response) (*tool.Result, error) {
 	var ir imagesResponse
 	if err := json.Unmarshal(resp.Body, &ir); err != nil {
 		return nil, fmt.Errorf("parsing image response: %w", err)
@@ -157,12 +207,19 @@ func saveImages(ctx context.Context, env *tool.Env, args tool.Args, request map[
 		format = args.String("output_format")
 	}
 	meta := map[string]any{
+		"via":         env.API(config.OpenAI).Endpoint().Name,
 		"proxy_model": args.String("model"),
 		"model":       ir.Model,
 		"size":        ir.Size,
 		"quality":     ir.Quality,
 		"background":  ir.Background,
 		"format":      format,
+	}
+	if env.Config.Mode == config.ModeDirect {
+		delete(meta, "proxy_model")
+		if ir.Model == "" {
+			meta["model"] = args.String("model")
+		}
 	}
 	if len(ir.Usage) > 0 {
 		meta["usage"] = ir.Usage

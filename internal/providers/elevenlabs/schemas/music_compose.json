@@ -80,18 +80,22 @@
                 "description": "Audio reference to condition on: {song_id, range:{start_ms,end_ms}}. song_id comes from an earlier music_compose result (meta.song_id).",
                 "properties": {
                   "song_id": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "The song to condition on."
                   },
                   "range": {
                     "type": "object",
                     "properties": {
                       "start_ms": {
-                        "type": "integer"
+                        "type": "integer",
+                        "description": "Start of the excerpt in the referenced song, in ms."
                       },
                       "end_ms": {
-                        "type": "integer"
+                        "type": "integer",
+                        "description": "End of the excerpt in the referenced song, in ms."
                       }
-                    }
+                    },
+                    "description": "Which part of that song to use."
                   }
                 }
               },
@@ -103,16 +107,20 @@
                 "type": "object",
                 "properties": {
                   "start_ms": {
-                    "type": "integer"
+                    "type": "integer",
+                    "description": "Start of the excerpt in the referenced song, in ms."
                   },
                   "end_ms": {
-                    "type": "integer"
+                    "type": "integer",
+                    "description": "End of the excerpt in the referenced song, in ms."
                   }
-                }
+                },
+                "description": "Which part of the song named by song_id to splice in."
               }
             },
             "description": "A generation chunk (text, duration_ms, positive_styles required) or an audio reference chunk (song_id and range)."
-          }
+          },
+          "description": "The sections in playing order."
         }
       }
     },

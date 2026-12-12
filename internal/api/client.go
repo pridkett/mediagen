@@ -1,12 +1,13 @@
-// Package proxy talks to simple-llm-proxy. Every provider goes through it:
-// the proxy holds the upstream keys, and mediagen only holds an app key.
-package proxy
+// Package api sends requests to the server behind a tool: simple-llm-proxy in
+// proxy mode (the normal case), or OpenAI and ElevenLabs themselves in direct
+// mode. Paths and bodies are the same either way; the base URL, the auth
+// header and how a model is named differ.
+package api
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -22,9 +23,10 @@ import (
 	"github.com/pridkett/mediagen/internal/config"
 )
 
-// Client is an authenticated proxy client.
+// Client is an authenticated client for one endpoint.
 type Client struct {
 	cfg  *config.Config
+	ep   config.Endpoint
 	http *http.Client
 
 	modelsMu sync.Mutex
@@ -32,97 +34,73 @@ type Client struct {
 }
 
 // New makes a client.
-func New(cfg *config.Config) *Client {
-	return &Client{cfg: cfg, http: &http.Client{Timeout: cfg.Timeout}}
+func New(cfg *config.Config, ep config.Endpoint) *Client {
+	return &Client{cfg: cfg, ep: ep, http: &http.Client{Timeout: cfg.Timeout}}
 }
 
-// BaseURL is the proxy's base URL.
-func (c *Client) BaseURL() string { return c.cfg.ProxyURL }
+// Endpoint says where this client sends requests.
+func (c *Client) Endpoint() config.Endpoint { return c.ep }
 
-// Response is a successful upstream reply.
+// Response is a successful reply.
 type Response struct {
 	Body        []byte
 	ContentType string
 	Header      http.Header
 }
 
-// Error is a non-2xx reply, with the proxy's message when it sent one.
-type Error struct {
-	Status  int
-	Message string
-	Body    string
-}
-
-func (e *Error) Error() string {
-	if e.Message != "" {
-		return fmt.Sprintf("proxy returned HTTP %d: %s", e.Status, e.Message)
-	}
-	return fmt.Sprintf("proxy returned HTTP %d: %s", e.Status, e.Body)
-}
-
-func (c *Client) key() (string, error) {
-	k, err := c.cfg.Secret("MEDIAGEN_PROXY_KEY")
+// Key returns the endpoint's credential, or an error saying how to set it.
+func (c *Client) Key() (string, error) {
+	k, err := c.cfg.Secret(c.ep.KeyVar)
 	if err != nil {
 		return "", err
 	}
 	if k == "" {
-		return "", errors.New("MEDIAGEN_PROXY_KEY is not set (an app key for simple-llm-proxy, or an op:// reference to one)")
+		return "", missingKey(c.ep)
 	}
 	return k, nil
 }
 
 func (c *Client) do(req *http.Request) (*Response, error) {
-	k, err := c.key()
+	k, err := c.Key()
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+k)
+	req.Header.Set(c.ep.AuthHeader, c.ep.AuthPrefix+k)
 	req.Header.Set("User-Agent", "mediagen")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("calling %s: %w", req.URL.Path, err)
+		return nil, networkError(c.ep, c.cfg, req, err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", req.URL.Path, err)
+		return nil, networkError(c.ep, c.cfg, req, err)
 	}
 	if resp.StatusCode/100 != 2 {
-		return nil, &Error{Status: resp.StatusCode, Message: errorMessage(body), Body: truncate(string(body), 500)}
+		return nil, apiError(c.ep, req, resp, bytes.ReplaceAll(body, []byte(k), []byte("[key]")))
 	}
 	return &Response{Body: body, ContentType: resp.Header.Get("Content-Type"), Header: resp.Header}, nil
 }
 
-// errorMessage pulls a message out of the common error shapes
-// ({"error":{"message":..}}, {"error":".."}, {"detail":{"message":..}}).
-func errorMessage(body []byte) string {
-	var v map[string]any
-	if json.Unmarshal(body, &v) != nil {
-		return ""
+// Ping makes one unauthenticated request and returns the status. Any HTTP
+// answer proves DNS, TLS and routing work; the proxy's /health answers 200.
+func (c *Client) Ping(ctx context.Context) (string, int, error) {
+	path := "/health"
+	if c.ep.Direct() {
+		path = "/v1/models"
 	}
-	for _, k := range []string{"error", "detail"} {
-		switch e := v[k].(type) {
-		case string:
-			return e
-		case map[string]any:
-			if m, ok := e["message"].(string); ok {
-				return m
-			}
-			b, _ := json.Marshal(e)
-			return string(b)
-		}
+	u := c.ep.BaseURL + path
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return u, 0, err
 	}
-	if m, ok := v["message"].(string); ok {
-		return m
+	req.Header.Set("User-Agent", "mediagen")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return u, 0, networkError(c.ep, c.cfg, req, err)
 	}
-	return ""
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
+	resp.Body.Close()
+	return u, resp.StatusCode, nil
 }
 
 // PostJSON posts a JSON body to path (e.g. "/v1/images/generations").
@@ -131,7 +109,7 @@ func (c *Client) PostJSON(ctx context.Context, path string, query url.Values, bo
 	if err != nil {
 		return nil, err
 	}
-	u := c.cfg.ProxyURL + path
+	u := c.ep.BaseURL + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
@@ -182,7 +160,7 @@ func (c *Client) PostMultipart(ctx context.Context, path string, fields map[stri
 	if err := w.Close(); err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.ProxyURL+path, &buf)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.ep.BaseURL+path, &buf)
 	if err != nil {
 		return nil, err
 	}
@@ -204,15 +182,16 @@ func mimeForPath(p string, data []byte) string {
 	return http.DetectContentType(data)
 }
 
-// Models lists the aliases this app key may use (GET /v1/models). A
-// successful answer is cached for the life of the client.
+// Models lists the models this key may use (GET /v1/models). A successful
+// answer is cached for the life of the client. ElevenLabs itself lists only
+// its speech models there.
 func (c *Client) Models(ctx context.Context) ([]string, error) {
 	c.modelsMu.Lock()
 	defer c.modelsMu.Unlock()
 	if c.models != nil {
 		return c.models, nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.ProxyURL+"/v1/models", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.ep.BaseURL+"/v1/models", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -220,16 +199,29 @@ func (c *Client) Models(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var list struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
+	// the proxy and OpenAI: {"data":[{"id":..}]}; ElevenLabs: [{"model_id":..}]
+	type model struct {
+		ID      string `json:"id"`
+		ModelID string `json:"model_id"`
 	}
-	if err := json.Unmarshal(resp.Body, &list); err != nil {
-		return nil, fmt.Errorf("parsing /v1/models: %w", err)
+	var list []model
+	if trimmed := bytes.TrimSpace(resp.Body); len(trimmed) > 0 && trimmed[0] == '[' {
+		err = json.Unmarshal(resp.Body, &list)
+	} else {
+		var wrapped struct {
+			Data []model `json:"data"`
+		}
+		err = json.Unmarshal(resp.Body, &wrapped)
+		list = wrapped.Data
 	}
-	models := make([]string, 0, len(list.Data))
-	for _, m := range list.Data {
+	if err != nil {
+		return nil, notAPI(c.ep, req, resp, err)
+	}
+	models := make([]string, 0, len(list))
+	for _, m := range list {
+		if m.ID == "" {
+			m.ID = m.ModelID
+		}
 		models = append(models, m.ID)
 	}
 	sort.Strings(models)

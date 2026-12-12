@@ -100,13 +100,15 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1,
-          "default": 1
+          "default": 1,
+          "description": "How much of the voice goes into the reverb, 0 (dry) to 1."
         },
         "distance": {
           "type": "number",
           "minimum": 0,
           "maximum": 1,
-          "default": 0
+          "default": 0,
+          "description": "How far away the speaker sounds, 0 (close) to 1."
         },
         "background_noise_id": {
           "type": "string",
@@ -116,7 +118,8 @@
           "type": "number",
           "minimum": -1,
           "maximum": 1,
-          "default": 0
+          "default": 0,
+          "description": "Stereo position, -1 (left) to 1 (right)."
         }
       }
     },

@@ -1,455 +1,291 @@
 // Package cli is mediagen's command line. Every generation command is the
-// same registry call the MCP server makes, fed from a JSON payload.
+// same registry call the MCP server makes, fed from a JSON payload. The
+// command table in commands.go drives parsing and help alike.
 package cli
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/pridkett/mediagen/internal/config"
-	"github.com/pridkett/mediagen/internal/mcpserver"
-	"github.com/pridkett/mediagen/internal/proxy"
+	"github.com/pridkett/mediagen/internal/diag"
 	"github.com/pridkett/mediagen/internal/tool"
 )
+
+// app is one invocation.
+type app struct {
+	out, err *stream
+	stdin    io.Reader
+	stdinTTY bool
+	json     bool
+	version  string
+}
 
 // Main runs the CLI and returns the exit code.
 func Main(args []string, version string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := run(ctx, args, version); err != nil {
-		var u usageError
-		if errors.As(err, &u) {
-			fmt.Fprintln(os.Stderr, red("error: ")+err.Error())
-			fmt.Fprintln(os.Stderr, "run `mediagen help` for usage")
-			return 2
-		}
-		fmt.Fprintln(os.Stderr, red("error: ")+err.Error())
-		return 1
-	}
-	return 0
+	a := &app{out: newStream(os.Stdout, ""), err: newStream(os.Stderr, ""), stdin: os.Stdin, version: version}
+	a.stdinTTY = newStream(os.Stdin, "never").tty
+	return a.main(ctx, args)
 }
 
-type usageError struct{ msg string }
-
-func (u usageError) Error() string { return u.msg }
-
-func run(ctx context.Context, args []string, version string) error {
-	if len(args) == 0 {
-		usage(os.Stdout)
-		return nil
-	}
-	cmd, rest := args[0], args[1:]
-	switch cmd {
-	case "help", "-h", "--help":
-		usage(os.Stdout)
-		return nil
-	case "version", "--version":
-		fmt.Println("mediagen", version)
-		return nil
-	case "mcp":
-		env, err := newEnv("")
-		if err != nil {
-			return err
-		}
-		return mcpserver.Serve(ctx, env, version)
-	case "tools":
-		return cmdTools(rest)
-	case "schema":
-		return cmdSchema(ctx, rest)
-	case "config":
-		return cmdConfig(rest)
-	case "run":
-		if len(rest) == 0 {
-			return usageError{"run needs a tool name; see `mediagen tools`"}
-		}
-		return cmdRun(ctx, rest[0], rest[1:])
-	}
-	if _, ok := tool.Get(cmd); ok {
-		return cmdRun(ctx, cmd, rest)
-	}
-	return usageError{fmt.Sprintf("unknown command %q", cmd)}
-}
-
-func newEnv(outDir string) (*tool.Env, error) {
-	cfg, err := config.Load()
-	if err != nil {
-		return nil, err
-	}
-	if outDir != "" {
-		cfg.OutputDir = config.ExpandHome(outDir)
-	}
-	return &tool.Env{Config: cfg, Proxy: proxy.New(cfg)}, nil
-}
-
-func usage(w io.Writer) {
-	fmt.Fprintf(w, `%s generate images, music, sound effects and speech through simple-llm-proxy
-
-%s
-  mediagen mcp                          serve every tool over MCP (stdio)
-  mediagen tools [--json]               list tools
-  mediagen schema [TOOL] [--live]       print a tool's JSON Schema (all tools if none)
-  mediagen config [--json]              show settings and where they come from
-  mediagen TOOL [PAYLOAD] [flags]       run a tool (also: mediagen run TOOL ...)
-
-%s
-  PAYLOAD      a JSON file, "-" for stdin, inline JSON, or plain text for the
-               tool's main field (prompt / text)
-  -p JSON      inline JSON payload (merged over PAYLOAD)
-  --set K=V    set one field; V is parsed as JSON when it can be (n=2,
-               loop=true) and dotted keys nest (voice_settings.speed=1.1)
-  --out DIR    output directory for this run (default $MEDIAGEN_OUTPUT_DIR)
-  --json       print the result as JSON
-  --dry-run    validate and print the payload without calling the proxy
-
-%s
-`, bold("mediagen"), bold("Usage"), bold("Run flags"), bold("Tools"))
-	for _, t := range tool.All() {
-		names := t.Name
-		if len(t.Aliases) > 0 {
-			names += " (" + strings.Join(t.Aliases, ", ") + ")"
-		}
-		fmt.Fprintf(w, "  %-36s %s\n", names, t.Title)
-	}
-	fmt.Fprintf(w, `
-%s
-  mediagen image "pixel-art tavern sign, 16 colours" --set size=1536x1024
-  mediagen sfx '{"text":"coin pickup, retro 8-bit","duration_seconds":0.6}'
-  mediagen music payload.json --out ~/realms/audio
-  echo '{"prompt":"lofi chiptune"}' | mediagen music - --set force_instrumental=true
-
-%s
-`, bold("Examples"), bold("Environment"))
-	for _, v := range config.Vars {
-		d := v.Description
-		if v.Default != "" {
-			d += " (default " + v.Default + ")"
-		}
-		fmt.Fprintf(w, "  %-24s %s\n", v.Name, d)
-	}
-}
-
-func cmdTools(args []string) error {
-	fs := flag.NewFlagSet("tools", flag.ContinueOnError)
-	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args); err != nil {
-		return usageError{err.Error()}
-	}
-	type row struct {
-		Name        string   `json:"name"`
-		Aliases     []string `json:"aliases,omitempty"`
-		Title       string   `json:"title"`
-		Description string   `json:"description"`
-	}
-	var rows []row
-	for _, t := range tool.All() {
-		rows = append(rows, row{t.Name, t.Aliases, t.Title, t.Description})
-	}
-	if *asJSON {
-		return printJSON(rows)
-	}
-	for _, r := range rows {
-		fmt.Printf("%s  %s\n", bold(r.Name), dim(strings.Join(r.Aliases, ", ")))
-		fmt.Printf("  %s\n\n", wrap(r.Description, 76, "  "))
-	}
-	return nil
-}
-
-func cmdSchema(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("schema", flag.ContinueOnError)
-	live := fs.Bool("live", false, "ask the proxy for model aliases and list them in the schema")
-	if err := fs.Parse(reorder(args, map[string]bool{})); err != nil {
-		return usageError{err.Error()}
-	}
-	var models []string
-	if *live {
-		env, err := newEnv("")
-		if err != nil {
-			return err
-		}
-		if models, err = env.Proxy.Models(ctx); err != nil {
-			return err
-		}
-	}
-	if fs.NArg() == 0 {
-		all := map[string]any{}
-		for _, t := range tool.All() {
-			all[t.Name] = map[string]any{"title": t.Title, "description": t.Description, "inputSchema": t.InputSchema(models)}
-		}
-		return printJSON(all)
-	}
-	t, ok := tool.Get(fs.Arg(0))
-	if !ok {
-		return usageError{fmt.Sprintf("unknown tool %q", fs.Arg(0))}
-	}
-	return printJSON(t.InputSchema(models))
-}
-
-func cmdConfig(args []string) error {
-	fs := flag.NewFlagSet("config", flag.ContinueOnError)
-	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args); err != nil {
-		return usageError{err.Error()}
-	}
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	type entry struct {
-		Name   string `json:"name"`
-		Value  string `json:"value"`
-		Source string `json:"source"`
-	}
-	var out []entry
-	for _, v := range config.Vars {
-		val, src := config.Raw(v.Name), config.Source(v.Name)
-		switch {
-		case val == "" && v.Default != "":
-			val, src = v.Default, "default"
-		case val == "":
-			src = "unset"
-		case v.Secret && strings.HasPrefix(val, "op://"):
-			// show the reference, it's not a secret
-		case v.Secret:
-			val = mask(val)
-		}
-		if v.Name == "MEDIAGEN_OUTPUT_DIR" {
-			val = cfg.OutputDir
-		}
-		out = append(out, entry{v.Name, val, src})
-	}
-	if *asJSON {
-		return printJSON(out)
-	}
-	for _, e := range out {
-		fmt.Printf("%-24s %s  %s\n", e.Name, e.Value, dim(e.Source))
-	}
-	return nil
-}
-
-func mask(s string) string {
-	if len(s) <= 8 {
-		return "********"
-	}
-	return s[:4] + "…" + s[len(s)-4:]
-}
-
-// reorder moves flags ahead of positional arguments so `mediagen image
-// "prompt" --json` works with the flag package.
-func reorder(args []string, withValue map[string]bool) []string {
-	var flags, pos []string
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if a == "--" {
-			pos = append(pos, args[i+1:]...)
+func (a *app) main(ctx context.Context, args []string) int {
+	// Known before parsing, so that a parse error is reported in the right form.
+	for _, arg := range args {
+		if arg == "--" {
 			break
 		}
-		if strings.HasPrefix(a, "-") && a != "-" {
-			flags = append(flags, a)
-			name := strings.TrimLeft(a, "-")
-			if withValue[name] && !strings.Contains(a, "=") && i+1 < len(args) {
-				i++
-				flags = append(flags, args[i])
-			}
-			continue
+		if arg == "--json" || arg == "-json" {
+			a.json = true
 		}
-		pos = append(pos, a)
 	}
-	return append(flags, pos...)
+	code, err := a.run(ctx, args)
+	if err == nil {
+		return code
+	}
+	d := diag.From(err)
+	if a.json {
+		// stdout always holds exactly one JSON document with --json
+		_ = a.out.json(map[string]any{"error": d})
+	} else {
+		a.printError(d)
+	}
+	return d.Exit
 }
 
-type multi []string
+func (a *app) run(ctx context.Context, args []string) (int, error) {
+	// flags may come before the command: mediagen --json tools
+	var lead []string
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
+		n := 1
+		if f, ok := findFlag(globalFlags, args[0]); ok && f.Arg != "" && !strings.Contains(args[0], "=") {
+			n = min(2, len(args))
+		}
+		if args[0] == "--version" {
+			return 0, a.cmdVersion()
+		}
+		lead, args = append(lead, args[:n]...), args[n:]
+	}
+	if len(args) == 0 {
+		args = []string{"help"}
+	}
+	name, rest := args[0], append(lead, args[1:]...)
 
-func (m *multi) String() string     { return strings.Join(*m, ",") }
-func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
-
-func cmdRun(ctx context.Context, name string, args []string) error {
-	t, ok := tool.Get(name)
+	if name == "run" && len(args) > 1 && !strings.HasPrefix(args[1], "-") {
+		if _, ok := tool.Get(args[1]); !ok {
+			return 0, unknown("tool", args[1], toolNames())
+		}
+		name, rest = args[1], append(lead, args[2:]...)
+	}
+	c, ok := findCommand(name)
 	if !ok {
-		return usageError{fmt.Sprintf("unknown tool %q", name)}
+		return 0, unknown("command", name, commandNames())
 	}
-	fs := flag.NewFlagSet(t.Name, flag.ContinueOnError)
-	inline := fs.String("p", "", "inline JSON payload")
-	var sets multi
-	fs.Var(&sets, "set", "KEY=VALUE field (repeatable)")
-	out := fs.String("out", "", "output directory")
-	asJSON := fs.Bool("json", false, "JSON output")
-	dry := fs.Bool("dry-run", false, "validate and print the payload only")
-	if err := fs.Parse(reorder(args, map[string]bool{"p": true, "set": true, "out": true})); err != nil {
-		return usageError{err.Error()}
-	}
-	if fs.NArg() > 1 {
-		return usageError{"give at most one PAYLOAD; quote a prompt with spaces"}
-	}
-
-	payload := map[string]any{}
-	if fs.NArg() == 1 {
-		if err := loadPayload(t, fs.Arg(0), payload); err != nil {
-			return err
-		}
-	}
-	if *inline != "" {
-		if err := json.Unmarshal([]byte(*inline), &payload); err != nil {
-			return usageError{"-p is not a JSON object: " + err.Error()}
-		}
-	}
-	for _, s := range sets {
-		k, v, ok := strings.Cut(s, "=")
-		if !ok {
-			return usageError{fmt.Sprintf("--set %q: want KEY=VALUE", s)}
-		}
-		setPath(payload, k, parseValue(v))
-	}
-	raw, _ := json.Marshal(payload)
-
-	if *dry {
-		if _, err := t.Prepare(raw); err != nil {
-			return err
-		}
-		return printJSON(payload)
-	}
-	env, err := newEnv(*out)
+	p, err := parse(c, rest)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if !*asJSON && isTTY(os.Stderr) {
-		fmt.Fprintf(os.Stderr, "%s %s via %s …\n", dim("→"), t.Name, env.Proxy.BaseURL())
+	a.json = p.bool("json")
+	if mode := p.value("color"); mode != "" {
+		a.out.setColor(mode)
+		a.err.setColor(mode)
 	}
-	res, err := t.Call(ctx, env, raw)
-	if err != nil {
-		return err
+	if p.bool("help") {
+		return 0, a.helpCommand(c)
 	}
-	if *asJSON {
-		return printJSON(res)
-	}
-	printResult(res)
-	return nil
+	return c.run(ctx, a, p)
 }
 
-// loadPayload reads a file, stdin, inline JSON, or plain text for the main field.
-func loadPayload(t *tool.Tool, arg string, into map[string]any) error {
-	var data []byte
-	switch {
-	case arg == "-":
-		b, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			return err
-		}
-		data = b
-	case strings.HasPrefix(strings.TrimSpace(arg), "{"):
-		data = []byte(arg)
-	default:
-		if b, err := os.ReadFile(config.ExpandHome(arg)); err == nil {
-			data = b
-		} else if f := mainField(t); f != "" {
-			into[f] = arg
-			return nil
-		} else {
-			return err
-		}
+func unknown(kind, name string, names []string) *diag.Error {
+	e := diag.Usage("unknown_"+kind, fmt.Sprintf("there is no %s called %q", kind, name))
+	e.Details = map[string]any{kind + "s": strings.Join(names, ", ")}
+	if c := diag.Closest(name, names); c != "" {
+		e.Fixes = append(e.Fixes, "Did you mean `mediagen "+c+"`?")
 	}
-	if err := json.Unmarshal(data, &into); err != nil {
-		return usageError{"payload is not a JSON object: " + err.Error()}
+	if strings.Contains(name, " ") || strings.HasPrefix(name, "{") {
+		e.Causes = []string{"A prompt or payload was given without a tool name before it."}
+		e.Fixes = append(e.Fixes, "Name the tool first, e.g. mediagen image "+shellQuote(name))
 	}
-	return nil
+	e.Fixes = append(e.Fixes, "List everything: mediagen help")
+	e.Help = "mediagen help"
+	return e
 }
 
-// mainField is the first of prompt/text the schema has.
-func mainField(t *tool.Tool) string {
-	props, _ := t.InputSchema(nil)["properties"].(map[string]any)
-	for _, f := range []string{"prompt", "text"} {
-		if _, ok := props[f]; ok {
-			return f
-		}
+// parsed is a command's parsed arguments.
+type parsed struct {
+	flags map[string][]string
+	args  []string
+	tool  *tool.Tool // set for tool commands
+}
+
+func (p parsed) bool(name string) bool { return len(p.flags[name]) > 0 }
+func (p parsed) value(name string) string {
+	if v := p.flags[name]; len(v) > 0 {
+		return v[len(v)-1]
 	}
 	return ""
 }
 
-func parseValue(v string) any {
-	var x any
-	if err := json.Unmarshal([]byte(v), &x); err == nil {
-		return x
+func findFlag(flags []flagDoc, arg string) (flagDoc, bool) {
+	name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+	for _, f := range flags {
+		if f.Name == name || f.Short != "" && f.Short == name {
+			return f, true
+		}
 	}
-	return v
+	return flagDoc{}, false
 }
 
-func setPath(m map[string]any, key string, v any) {
-	parts := strings.Split(key, ".")
-	for _, p := range parts[:len(parts)-1] {
-		next, ok := m[p].(map[string]any)
+// parse reads flags in any position. Only flags in the command's help exist.
+func parse(c *command, args []string) (parsed, error) {
+	p := parsed{flags: map[string][]string{}, tool: c.Tool}
+	flags := c.allFlags()
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			p.args = append(p.args, args[i+1:]...)
+			break
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			p.args = append(p.args, arg)
+			continue
+		}
+		f, ok := findFlag(flags, arg)
 		if !ok {
-			next = map[string]any{}
-			m[p] = next
+			return p, unknownFlag(c, arg, flags)
 		}
-		m = next
-	}
-	m[parts[len(parts)-1]] = v
-}
-
-func printResult(res *tool.Result) {
-	for _, f := range res.Files {
-		fmt.Printf("%s %s  %s\n", green("✓"), bold(f.Path), dim(fmt.Sprintf("%s, %s", f.MIMEType, humanBytes(f.Bytes))))
-		if f.Sidecar != "" {
-			fmt.Printf("  %s %s\n", dim("sidecar"), f.Sidecar)
-		}
-	}
-	if len(res.Meta) > 0 {
-		keys := make([]string, 0, len(res.Meta))
-		for k := range res.Meta {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			v := res.Meta[k]
-			if v == nil || v == "" {
-				continue
+		_, v, hasValue := strings.Cut(arg, "=")
+		if f.Arg == "" {
+			if hasValue {
+				return p, flagError(c, "--"+f.Name+" takes no value", f)
 			}
-			s, ok := v.(string)
-			if !ok {
-				b, _ := json.Marshal(v)
-				s = string(b)
+			p.flags[f.Name] = append(p.flags[f.Name], "true")
+			continue
+		}
+		if !hasValue {
+			// a following --flag is never a value; --out=--odd is the way to say so
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "--") {
+				return p, flagError(c, "--"+f.Name+" needs a value: "+f.usage(), f)
 			}
-			fmt.Printf("  %s %s\n", dim(k), s)
+			i++
+			v = args[i]
 		}
+		if len(f.Values) > 0 && !slices.Contains(f.Values, v) {
+			return p, flagError(c, fmt.Sprintf("--%s is %q; it must be one of: %s", f.Name, v, strings.Join(f.Values, ", ")), f)
+		}
+		p.flags[f.Name] = append(p.flags[f.Name], v)
 	}
-	for _, n := range res.Notes {
-		fmt.Printf("  %s %s\n", yellow("note"), n)
+	if !p.bool("help") && c.MaxArgs >= 0 && len(p.args) > c.MaxArgs {
+		e := diag.Usage("too_many_arguments", fmt.Sprintf("`mediagen %s` takes at most %d argument(s), got %d", c.Name, c.MaxArgs, len(p.args)))
+		e.Details = map[string]any{"arguments": p.args}
+		if c.Tool != nil {
+			e.Causes = []string{"A prompt with spaces wasn't quoted, so the shell split it into words."}
+			e.Fixes = []string{"Quote it: mediagen " + c.Name + " " + shellQuote(strings.Join(p.args, " "))}
+		}
+		e.Help = "mediagen help " + c.Name
+		return p, e
 	}
-	if res.Data != nil {
-		_ = printJSON(res.Data)
-	}
+	return p, nil
 }
 
-func humanBytes(n int) string {
-	switch {
-	case n >= 1<<20:
-		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
-	case n >= 1<<10:
-		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
-	}
-	return fmt.Sprintf("%d B", n)
+func flagError(c *command, msg string, f flagDoc) *diag.Error {
+	e := diag.Usage("invalid_flag", msg, "--"+f.Name+": "+f.Description)
+	e.Help = "mediagen help " + c.Name
+	return e
 }
 
-func wrap(s string, width int, indent string) string {
-	var b strings.Builder
-	col := 0
-	for _, w := range strings.Fields(s) {
-		if col > 0 && col+1+len(w) > width {
-			b.WriteString("\n" + indent)
-			col = 0
-		} else if col > 0 {
-			b.WriteByte(' ')
-			col++
-		}
-		b.WriteString(w)
-		col += len(w)
+func unknownFlag(c *command, arg string, flags []flagDoc) *diag.Error {
+	name, value, hasValue := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+	var names []string
+	for _, f := range flags {
+		names = append(names, f.Name)
 	}
-	return b.String()
+	e := diag.Usage("unknown_flag", fmt.Sprintf("`mediagen %s` has no flag %s", c.Name, strings.SplitN(arg, "=", 2)[0]))
+	e.Details = map[string]any{"flags": "--" + strings.Join(names, ", --")}
+	if c.Tool != nil {
+		field := strings.ReplaceAll(name, "-", "_")
+		for _, f := range c.Tool.Fields() {
+			if f.Name == field {
+				if !hasValue {
+					value = "VALUE"
+				}
+				e.Causes = []string{"`" + field + "` is a payload field, not a flag."}
+				e.Fixes = append(e.Fixes, "Set it with: --set "+shellQuote(field+"="+value))
+			}
+		}
+	}
+	if len(e.Fixes) == 0 {
+		if best := diag.Closest(name, names); best != "" {
+			e.Fixes = append(e.Fixes, "Did you mean --"+best+"?")
+		}
+	}
+	e.Fixes = append(e.Fixes, "If it is text that starts with a dash, put -- before it.")
+	e.Help = "mediagen help " + c.Name
+	return e
+}
+
+// env loads settings, honouring --mode and --out.
+func (a *app) env(p parsed) (*tool.Env, error) {
+	cfg, err := config.Load(p.value("mode"))
+	if err != nil {
+		return nil, err
+	}
+	if out := p.value("out"); out != "" {
+		cfg.OutputDir = config.ExpandHome(out)
+	}
+	return tool.NewEnv(cfg), nil
+}
+
+// printError writes the whole explanation to stderr.
+func (a *app) printError(d *diag.Error) {
+	s := a.err
+	s.para(s.red("error:")+" ", "  ", d.Message)
+	s.printf("\n%s\n", s.heading("Details"))
+	s.printf("  %s %s\n", s.dim("code:"), d.Code)
+	for _, k := range d.DetailKeys() {
+		if ps, ok := d.Details[k].([]tool.Problem); ok {
+			s.printf("  %s\n", s.dim(k+":"))
+			for _, pr := range ps {
+				s.para("    "+s.yellow("•")+" ", "      ", pr.String())
+			}
+			continue
+		}
+		v := d.Details[k]
+		text := fmt.Sprint(v)
+		if list, ok := v.([]string); ok {
+			text = strings.Join(list, ", ")
+		}
+		s.para("  "+s.dim(k+":")+" ", "    ", text)
+	}
+	section := func(title string, items []string) {
+		if len(items) == 0 {
+			return
+		}
+		s.printf("\n%s\n", s.heading(title))
+		for _, it := range items {
+			s.para("  "+s.yellow("•")+" ", "    ", it)
+		}
+	}
+	section("Likely causes", d.Causes)
+	section("Try next", d.Fixes)
+	if d.Help != "" {
+		s.printf("\n%s %s\n", s.dim("More:"), s.green(d.Help))
+	}
+	s.printf("%s\n", s.dim(fmt.Sprintf("Exit code %d. Add --json for this as JSON.", d.Exit)))
+}
+
+// shellQuote quotes s for a POSIX shell when it needs it.
+func shellQuote(s string) string {
+	if s != "" && !strings.ContainsFunc(s, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_-./=:,+@%", r))
+	}) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

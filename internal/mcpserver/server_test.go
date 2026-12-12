@@ -20,7 +20,6 @@ import (
 	"github.com/pridkett/mediagen/internal/config"
 	"github.com/pridkett/mediagen/internal/mcpserver"
 	_ "github.com/pridkett/mediagen/internal/providers/all"
-	"github.com/pridkett/mediagen/internal/proxy"
 	"github.com/pridkett/mediagen/internal/tool"
 )
 
@@ -98,11 +97,11 @@ func setup(t *testing.T) (*mcp.ClientSession, *fakeProxy, string) {
 	for _, v := range []string{"MEDIAGEN_IMAGE_MODEL", "MEDIAGEN_MUSIC_MODEL", "MEDIAGEN_SFX_MODEL", "ELEVENLABS_MUSIC_MODEL", "ELEVENLABS_SFX_MODEL"} {
 		t.Setenv(v, "")
 	}
-	cfg, err := config.Load()
+	cfg, err := config.Load("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := &tool.Env{Config: cfg, Proxy: proxy.New(cfg)}
+	env := tool.NewEnv(cfg)
 	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()
 	if _, err := mcpserver.New(env, "test").Connect(ctx, st, nil); err != nil {
@@ -134,7 +133,7 @@ func TestListToolsIsSelfDescribing(t *testing.T) {
 	for _, tl := range res.Tools {
 		names[tl.Name] = tl.InputSchema.(map[string]any)
 	}
-	for _, want := range []string{"image_generate", "image_edit", "music_compose", "sound_effect", "speech", "list_models"} {
+	for _, want := range []string{"image_generate", "image_edit", "music_compose", "sound_effect", "speech", "list_models", "check_connection"} {
 		if _, ok := names[want]; !ok {
 			t.Errorf("tool %s missing", want)
 		}

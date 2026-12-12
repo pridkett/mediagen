@@ -18,6 +18,8 @@ import (
 
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
+
+	"github.com/pridkett/mediagen/internal/diag"
 )
 
 // PreviewMax is the longest side of an image preview, in pixels.
@@ -36,7 +38,7 @@ func (env *Env) Save(args Args, hint, ext string, index int, data []byte, mime s
 		dir = filepath.Join(dir, clean)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return File{}, err
+		return File{}, writeError(dir, err)
 	}
 	stem := args.String("output_name")
 	if stem == "" {
@@ -50,14 +52,14 @@ func (env *Env) Save(args Args, hint, ext string, index int, data []byte, mime s
 	}
 	path, f, err := createUnique(dir, stem, ext)
 	if err != nil {
-		return File{}, err
+		return File{}, writeError(dir, err)
 	}
 	if _, err := f.Write(data); err != nil {
 		f.Close()
-		return File{}, err
+		return File{}, writeError(dir, err)
 	}
 	if err := f.Close(); err != nil {
-		return File{}, err
+		return File{}, writeError(dir, err)
 	}
 	out := File{Path: path, MIMEType: mime, Bytes: len(data)}
 	if sidecar != nil {
@@ -73,6 +75,16 @@ func (env *Env) Save(args Args, hint, ext string, index int, data []byte, mime s
 		out.Preview = Preview(data)
 	}
 	return out, nil
+}
+
+// writeError explains a result that could not be saved.
+func writeError(dir string, err error) error {
+	return &diag.Error{Code: "cannot_write_output", Message: "the server answered, but the result could not be saved: " + err.Error(),
+		Details: map[string]any{"directory": dir},
+		Causes:  []string{"The output directory isn't writable, a file has its name, or the disk is full."},
+		Fixes: []string{"Choose another directory: --out DIR, or export MEDIAGEN_OUTPUT_DIR=DIR", "Run `mediagen doctor`, which tests that the directory is writable.",
+			"The generation itself was made and billed; running it again makes a new one."},
+		Help: "mediagen help output", Exit: diag.ExitFailure, Err: err}
 }
 
 func createUnique(dir, stem, ext string) (string, *os.File, error) {

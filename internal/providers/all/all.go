@@ -2,6 +2,7 @@
 package all
 
 import (
+	_ "github.com/pridkett/mediagen/internal/doctor"
 	_ "github.com/pridkett/mediagen/internal/providers/elevenlabs"
 	_ "github.com/pridkett/mediagen/internal/providers/openai"
 	_ "github.com/pridkett/mediagen/internal/providers/proxyinfo"

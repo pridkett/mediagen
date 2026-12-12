@@ -12,8 +12,26 @@ speaks MCP) and you at the shell the same media generation tools:
 | `speech` | `tts` | ElevenLabs text to speech (`/v1/text-to-speech/{voice_id}`) |
 | `list_models` | `models` | the proxy's `GET /v1/models` |
 
-Every call goes through [simple-llm-proxy](https://github.com/pridkett/simple-llm-proxy),
-so mediagen only ever holds a proxy app key. Model names are proxy aliases.
+| `check_connection` | `doctor` | tests the setup without generating anything |
+
+Calls normally go through [simple-llm-proxy](https://github.com/pridkett/simple-llm-proxy),
+so mediagen only holds a proxy app key, and model names are proxy aliases. It can
+also call OpenAI and ElevenLabs directly with your own keys (`--mode direct`).
+
+## The program documents itself
+
+```sh
+mediagen                       # overview: commands, topics, examples
+mediagen doctor                # test the URL, key, models and output directory (free)
+mediagen help image            # every field, with type, limits and default
+mediagen help connections      # set up and test the proxy, or direct access
+mediagen help all --json       # the whole manual as one JSON document, for agents
+```
+
+`--json` works with every command, errors included: stdout then holds exactly one
+JSON document, compact when piped, indented and coloured on a terminal. Errors say
+what failed, the likely causes and what to try next, and each kind has its own exit
+code (`mediagen help errors`).
 
 ## Install
 
@@ -23,22 +41,24 @@ go install github.com/pridkett/mediagen@latest   # or: go build -o ~/bin/mediage
 
 ## Configure
 
-Everything is an environment variable. Any value can be a 1Password reference
-(`op://vault/item/field`); mediagen resolves it with `op read` the first time it
-needs it, so nothing secret sits on disk.
+Everything is an environment variable. Keys can be 1Password references
+(`op://vault/item/field`), read with `op read` the first time they are needed, so
+nothing secret sits on disk.
 
-| Variable | Meaning | Default |
-| --- | --- | --- |
-| `MEDIAGEN_PROXY_URL` | proxy base URL | `https://proxy.example.com` |
-| `MEDIAGEN_PROXY_KEY` | proxy app key, or `op://…` | — |
-| `MEDIAGEN_OUTPUT_DIR` | where files go | `~/mediagen` |
-| `MEDIAGEN_IMAGE_MODEL` / `_MUSIC_MODEL` / `_SFX_MODEL` / `_SPEECH_MODEL` | default alias per tool | first matching alias the key may use |
-| `MEDIAGEN_TIMEOUT` | per-request timeout | `10m` |
-| `MEDIAGEN_OP_ACCOUNT` | `op read --account` | — |
+```sh
+export MEDIAGEN_PROXY_KEY='op://vault/item/field'
+mediagen doctor
+```
 
-`ELEVENLABS_PROXY_URL`, `ELEVENLABS_PROXY_KEY`, `ELEVENLABS_MUSIC_MODEL` and
-`ELEVENLABS_SFX_MODEL` (used by the Realms `elevenlabs.py` script) also work.
-`mediagen config` shows what was picked up and from where.
+That is enough for proxy mode. For direct mode, set `MEDIAGEN_OPENAI_KEY` and/or
+`MEDIAGEN_ELEVENLABS_KEY` (or the usual `OPENAI_API_KEY`, `ELEVENLABS_API_KEY`) and
+pass `--mode direct`, or set `MEDIAGEN_MODE=direct`. mediagen never switches to
+direct mode by itself, because those calls are billed to your own accounts.
+
+`mediagen help environment` describes every variable, and `mediagen config` shows
+the values in effect and where each came from. The `ELEVENLABS_PROXY_URL`,
+`ELEVENLABS_PROXY_KEY` and model variables used by the Realms `elevenlabs.py`
+script also work.
 
 ## Use it from an agent (MCP)
 
@@ -76,7 +96,7 @@ and for images a 512 px JPEG preview so the agent can see what it made.
 The CLI runs the exact same tools and takes the same JSON.
 
 ```sh
-mediagen schema image                         # every field, enum and default
+mediagen help image                           # every field, enum and default
 mediagen image "16-colour pixel-art tavern sign, transparent background" \
     --set background=transparent --set size=1536x1024 --out ~/art
 mediagen sfx '{"text":"coin pickup, retro 8-bit","duration_seconds":0.6}'

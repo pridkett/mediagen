@@ -1,4 +1,4 @@
-// Package proxyinfo adds tools that describe the proxy itself.
+// Package proxyinfo adds tools that describe the servers behind the others.
 package proxyinfo
 
 import (
@@ -11,15 +11,31 @@ func init() {
 	tool.Register(&tool.Tool{
 		Name:  "list_models",
 		Title: "List model aliases",
-		Description: "List the simple-llm-proxy model aliases this key may use, grouped by the mediagen tool " +
-			"they suit, plus the default each tool would pick. Pass one as \"model\" to a generation tool.",
+		Description: "List the models this key may use, grouped by the mediagen tool they suit, plus the default each " +
+			"tool would pick. Pass one as \"model\" to a generation tool. In direct mode ElevenLabs lists only its " +
+			"speech models, so music and sound models are missing from the list but still work.",
 		Aliases:  []string{"models"},
 		Schema:   []byte(`{"type":"object","additionalProperties":false,"properties":{}}`),
 		ReadOnly: true,
 		Run: func(ctx context.Context, env *tool.Env, _ tool.Args) (*tool.Result, error) {
-			models, err := env.Proxy.Models(ctx)
-			if err != nil {
-				return nil, err
+			models := []string{}
+			servers := []string{}
+			var notes []string
+			var firstErr error
+			for _, c := range env.Clients() {
+				m, err := c.Models(ctx)
+				if err != nil {
+					if firstErr == nil {
+						firstErr = err
+					}
+					notes = append(notes, c.Endpoint().Name+" was left out: "+err.Error())
+					continue
+				}
+				models = append(models, m...)
+				servers = append(servers, c.Endpoint().BaseURL)
+			}
+			if len(servers) == 0 {
+				return nil, firstErr
 			}
 			byTool := map[string][]string{}
 			defaults := map[string]string{}
@@ -27,23 +43,18 @@ func init() {
 				if t.Model == nil {
 					continue
 				}
-				matches := []string{}
-				for _, m := range models {
-					if t.Model.Match(m) {
-						matches = append(matches, m)
-					}
-				}
-				byTool[t.Name] = matches
+				byTool[t.Name] = t.Matching(models)
 				if d, err := t.ResolveModel(ctx, env, ""); err == nil {
 					defaults[t.Name] = d
 				}
 			}
 			return &tool.Result{Data: map[string]any{
-				"proxy":    env.Proxy.BaseURL(),
+				"mode":     env.Config.Mode,
+				"servers":  servers,
 				"models":   models,
 				"by_tool":  byTool,
 				"defaults": defaults,
-			}}, nil
+			}, Notes: notes}, nil
 		},
 	})
 }

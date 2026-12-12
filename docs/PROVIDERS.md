@@ -18,11 +18,14 @@ func init() {
 		Description: "What it does and how to get good results.",
 		Aliases:     []string{"thing"},      // extra CLI names
 		Schema:      schema,                 // JSON Schema 2020-12, type object
-		Model:       &tool.ModelSpec{...},   // optional: adds a "model" field resolved from proxy aliases
+		Model:       &tool.ModelSpec{...},   // optional: adds a "model" field, with the provider and default for direct mode
+		Examples:    []tool.Example{...},    // working payloads, for the help and the MCP schema
+		Check:       check,                  // optional: rules a schema can't express, run before sending
 		WritesFiles: true,                   // adds output_name / output_subdir
 		Run: func(ctx context.Context, env *tool.Env, args tool.Args) (*tool.Result, error) {
 			// args are validated against the schema.
-			// env.Proxy posts to simple-llm-proxy; env.Save writes a file, a
+			// env.API(config.OpenAI) posts to the proxy, or to the provider in
+			// direct mode; env.Save writes a file, a
 			// JSON sidecar and (for images) a preview.
 		},
 	})
@@ -31,7 +34,7 @@ func init() {
 
 Rules that keep the tools self-documenting:
 
-- Every property gets a `description`. Use `enum`, `minimum`/`maximum` and
+- Every property, nested ones too, gets a `description`; a test checks this. Use `enum`, `minimum`/`maximum` and
   `default` wherever the upstream API has them. `default` documents the
   upstream default; mediagen does not fill it in, so only what the caller set
   is sent.
@@ -39,6 +42,10 @@ Rules that keep the tools self-documenting:
   (some MCP clients reject those); check combinations in `Run` instead.
 - Set `additionalProperties: false` so typos fail loudly, and offer an `extra`
   object for upstream parameters newer than the schema.
+
+- Return `*diag.Error` for failures you can explain: a stable code, causes and
+  next steps. The CLI, `--json` and MCP all show it. A test checks that any
+  `mediagen help X` you mention exists.
 
 ## ComfyUI (planned)
 

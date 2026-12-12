@@ -13,15 +13,20 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/pridkett/mediagen/internal/config"
+	"github.com/pridkett/mediagen/internal/diag"
 	"github.com/pridkett/mediagen/internal/tool"
 )
 
 // Instructions are sent to MCP clients when they connect.
-const Instructions = `mediagen generates images, music, sound effects and speech through simple-llm-proxy.
-Every tool's input schema documents every field, enum and default of the upstream API.
-Outputs are written to files on the machine running this server; results give the absolute path,
-a JSON sidecar recording the request, provider metadata, and (for images) a small preview you can look at.
-Call list_models to see the model aliases available. Use output_subdir and output_name to organise files.`
+const Instructions = `mediagen generates images, music, sound effects and speech, normally through simple-llm-proxy.
+Every tool's input schema documents every field, enum, limit and default, and has example payloads.
+If anything about the connection or credentials is in doubt, call check_connection first: it is free and says what to fix.
+Call list_models to see the models available; leaving "model" out picks a sensible default.
+Outputs are written to files on the machine running this server. Results give the absolute path, a JSON sidecar
+recording the request, provider metadata, and (for images) a small preview you can look at.
+Use output_subdir and output_name to organise files. Generation costs money, so don't repeat a call that succeeded.
+Errors say what failed, the likely causes and what to try next, as text and as structured content.
+The same program is a command line tool: if you have a shell, ` + "`mediagen help`" + ` documents it and ` + "`mediagen help all`" + ` prints everything.`
 
 // New builds a server with every registered tool.
 func New(env *tool.Env, version string) *mcp.Server {
@@ -30,15 +35,19 @@ func New(env *tool.Env, version string) *mcp.Server {
 
 	// Best effort: put the live alias list into each model description.
 	var models []string
-	if config.Raw("MEDIAGEN_PROXY_KEY") != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		m, err := env.Proxy.Models(ctx)
-		cancel()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "mediagen: could not list proxy models (schemas won't list aliases): %v\n", err)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	for _, c := range env.Clients() {
+		if config.Raw(c.Endpoint().KeyVar) == "" {
+			fmt.Fprintf(os.Stderr, "mediagen: %s is not set; calls to %s will fail until it is (see `mediagen help connections`)\n", c.Endpoint().KeyVar, c.Endpoint().Name)
+			continue
 		}
-		models = m
+		m, err := c.Models(ctx)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "mediagen: could not list models, so the schemas won't name them.\n%s", diag.From(err).Text())
+		}
+		models = append(models, m...)
 	}
+	cancel()
 
 	for _, t := range tool.All() {
 		t := t
@@ -58,14 +67,22 @@ func New(env *tool.Env, version string) *mcp.Server {
 		}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			res, err := t.Call(ctx, env, req.Params.Arguments)
 			if err != nil {
-				r := &mcp.CallToolResult{}
-				r.SetError(err)
-				return r, nil
+				return renderError(err), nil
 			}
 			return render(res), nil
 		})
 	}
 	return s
+}
+
+// renderError gives the whole explanation, not just the message.
+func renderError(err error) *mcp.CallToolResult {
+	d := diag.From(err)
+	return &mcp.CallToolResult{
+		IsError:           true,
+		Content:           []mcp.Content{&mcp.TextContent{Text: d.Text()}},
+		StructuredContent: map[string]any{"error": d},
+	}
 }
 
 // render turns a Result into MCP content: a JSON summary, then a preview

@@ -157,7 +157,8 @@
               ],
               "description": "Reasoning effort of the SVG author model."
             }
-          }
+          },
+          "description": "Reasoning options for the SVG author model."
         }
       }
     },
