@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -85,7 +87,53 @@ func render(res *tool.Result) *mcp.CallToolResult {
 	return out
 }
 
-// Serve runs over stdio until the client disconnects.
+// Serve runs over stdio until the client disconnects. When stdin closes,
+// requests already received are answered before the server exits, so
+// one-shot use (`printf ... | mediagen mcp`) works.
 func Serve(ctx context.Context, env *tool.Env, version string) error {
-	return New(env, version).Run(ctx, &mcp.StdioTransport{})
+	s := New(env, version)
+	var inflight atomic.Int64
+	s.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			inflight.Add(1)
+			defer inflight.Add(-1)
+			return next(ctx, method, req)
+		}
+	})
+	return s.Run(ctx, &mcp.IOTransport{
+		Reader: &drainingReader{r: os.Stdin, inflight: &inflight},
+		Writer: nopWriteCloser{os.Stdout},
+	})
 }
+
+// drainingReader holds back EOF until no request has been in flight for a
+// short settle period (messages read just before EOF may not have reached a
+// handler yet).
+type drainingReader struct {
+	r        io.ReadCloser
+	inflight *atomic.Int64
+}
+
+const settle = 300 * time.Millisecond
+
+func (d *drainingReader) Read(p []byte) (int, error) {
+	n, err := d.r.Read(p)
+	if err == io.EOF {
+		idle := time.Duration(0)
+		for idle < settle {
+			time.Sleep(25 * time.Millisecond)
+			if d.inflight.Load() > 0 {
+				idle = 0
+			} else {
+				idle += 25 * time.Millisecond
+			}
+		}
+	}
+	return n, err
+}
+
+func (d *drainingReader) Close() error { return d.r.Close() }
+
+type nopWriteCloser struct{ io.Writer }
+
+func (nopWriteCloser) Close() error { return nil }
