@@ -1,49 +1,85 @@
-// Package proxyinfo adds tools that describe the proxy itself.
+// Package proxyinfo adds tools that describe the upstream itself.
 package proxyinfo
 
 import (
 	"context"
+	"strings"
 
 	"github.com/pridkett/mediagen/internal/tool"
+	"github.com/pridkett/mediagen/internal/upstream"
 )
 
 func init() {
 	tool.Register(&tool.Tool{
 		Name:  "list_models",
-		Title: "List model aliases",
-		Description: "List the simple-llm-proxy model aliases this key may use, grouped by the mediagen tool " +
-			"they suit, plus the default each tool would pick. Pass one as \"model\" to a generation tool.",
+		Title: "List models",
+		Description: "List the models available for generation and the default each tool would use (and why). " +
+			"Proxy mode: the simple-llm-proxy aliases this key may use, grouped by the tool they suit. " +
+			"Direct mode: the image models from OpenAI's model list and ElevenLabs' model ids, for whichever keys are set. " +
+			"Pass one as \"model\" to a generation tool.",
 		Aliases:  []string{"models"},
+		Endpoint: "GET /v1/models",
 		Schema:   []byte(`{"type":"object","additionalProperties":false,"properties":{}}`),
 		ReadOnly: true,
+		Output:   "JSON: mode, models (all), by_tool (models that suit each tool), defaults ({model, why} per tool), errors (per provider, direct mode).",
+		Examples: []tool.Example{{Title: "List everything", Args: `{}`}},
 		Run: func(ctx context.Context, env *tool.Env, _ tool.Args) (*tool.Result, error) {
-			models, err := env.Proxy.Models(ctx)
-			if err != nil {
-				return nil, err
+			data := map[string]any{"mode": env.Upstream.Mode()}
+			var models []string
+			if env.Upstream.Direct() {
+				problems := map[string]string{}
+				endpoints := map[string]string{}
+				for _, p := range []upstream.Provider{upstream.OpenAI, upstream.ElevenLabs} {
+					endpoints[string(p)] = env.Upstream.Endpoint(p).BaseURL
+					if _, err := env.Upstream.Key(p); err != nil {
+						problems[string(p)] = "no key set (" + env.Upstream.Endpoint(p).KeyVar + ")"
+						continue
+					}
+					resp, err := env.Upstream.Get(ctx, p, "list models", "/v1/models")
+					if err != nil {
+						problems[string(p)] = err.Error()
+						continue
+					}
+					ids, err := upstream.ParseModelList(resp.Body)
+					if err != nil {
+						problems[string(p)] = err.Error()
+						continue
+					}
+					for _, id := range ids {
+						if p == upstream.OpenAI && !strings.Contains(id, "image") && !strings.Contains(id, "dall-e") {
+							continue // OpenAI lists every model; keep the image ones
+						}
+						models = append(models, string(p)+"/"+id)
+					}
+				}
+				data["endpoints"] = endpoints
+				if len(problems) > 0 {
+					data["errors"] = problems
+				}
+			} else {
+				var err error
+				if models, err = env.Upstream.Models(ctx); err != nil {
+					return nil, err
+				}
+				data["proxy"] = env.Upstream.Endpoint(upstream.OpenAI).BaseURL
 			}
 			byTool := map[string][]string{}
-			defaults := map[string]string{}
+			defaults := map[string]map[string]string{}
 			for _, t := range tool.All() {
 				if t.Model == nil {
 					continue
 				}
-				matches := []string{}
-				for _, m := range models {
-					if t.Model.Match(m) {
-						matches = append(matches, m)
-					}
-				}
-				byTool[t.Name] = matches
-				if d, err := t.ResolveModel(ctx, env, ""); err == nil {
-					defaults[t.Name] = d
+				byTool[t.Name] = append([]string{}, t.MatchingModels(models)...)
+				if m, why, err := t.ResolveModel(ctx, env, ""); err == nil {
+					defaults[t.Name] = map[string]string{"model": m, "why": why}
+				} else {
+					defaults[t.Name] = map[string]string{"model": "", "why": "none: " + err.Error()}
 				}
 			}
-			return &tool.Result{Data: map[string]any{
-				"proxy":    env.Proxy.BaseURL(),
-				"models":   models,
-				"by_tool":  byTool,
-				"defaults": defaults,
-			}}, nil
+			data["models"] = models
+			data["by_tool"] = byTool
+			data["defaults"] = defaults
+			return &tool.Result{Data: data}, nil
 		},
 	})
 }

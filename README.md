@@ -12,8 +12,9 @@ speaks MCP) and you at the shell the same media generation tools:
 | `speech` | `tts` | ElevenLabs text to speech (`/v1/text-to-speech/{voice_id}`) |
 | `list_models` | `models` | the proxy's `GET /v1/models` |
 
-Every call goes through [simple-llm-proxy](https://github.com/pridkett/simple-llm-proxy),
-so mediagen only ever holds a proxy app key. Model names are proxy aliases.
+Calls normally go through [simple-llm-proxy](https://github.com/pridkett/simple-llm-proxy),
+so mediagen only holds a proxy app key and model names are proxy aliases.
+Direct mode calls OpenAI and ElevenLabs with their own keys instead.
 
 ## Install
 
@@ -21,24 +22,54 @@ so mediagen only ever holds a proxy app key. Model names are proxy aliases.
 go install github.com/pridkett/mediagen@latest   # or: go build -o ~/bin/mediagen .
 ```
 
+## Learn it from the binary
+
+mediagen documents itself; nothing here is needed to use it.
+
+```sh
+mediagen                    # overview: tools, commands, topics, flags
+mediagen help sfx           # every field of a tool: type, allowed values, default, examples
+mediagen sfx --help         # the same
+mediagen help testing       # how to test the connection, through the proxy and directly
+mediagen help --json        # the whole manual as JSON (for agents)
+mediagen schema image       # the JSON Schema the MCP server advertises
+mediagen config             # every setting, its value and where it came from
+mediagen doctor             # step-by-step connection test; --live sfx makes a real sound
+```
+
+Topics: `testing`, `config`, `modes`, `mcp`, `payloads`, `output`, `models`, `errors`.
+
+Every command takes `--json`: compact on a pipe, indented and coloured on a
+terminal. Errors are verbose: what failed, the request, the server's message,
+and a "how to fix" list; with `--json` they are `{"error":{...}}` on stdout, and
+each error kind has its own exit code (`mediagen help errors`).
+
 ## Configure
 
-Everything is an environment variable. Any value can be a 1Password reference
-(`op://vault/item/field`); mediagen resolves it with `op read` the first time it
-needs it, so nothing secret sits on disk.
+Everything is an environment variable (`mediagen help config` lists them all).
+Any value can be a 1Password reference (`op://vault/item/field`), resolved with
+`op read` the first time it is needed.
 
-| Variable | Meaning | Default |
-| --- | --- | --- |
-| `MEDIAGEN_PROXY_URL` | proxy base URL | `https://proxy.example.com` |
-| `MEDIAGEN_PROXY_KEY` | proxy app key, or `op://…` | — |
-| `MEDIAGEN_OUTPUT_DIR` | where files go | `~/mediagen` |
-| `MEDIAGEN_IMAGE_MODEL` / `_MUSIC_MODEL` / `_SFX_MODEL` / `_SPEECH_MODEL` | default alias per tool | first matching alias the key may use |
-| `MEDIAGEN_TIMEOUT` | per-request timeout | `10m` |
-| `MEDIAGEN_OP_ACCOUNT` | `op read --account` | — |
+**Proxy mode (normal).** One app key; the proxy holds the provider keys.
 
-`ELEVENLABS_PROXY_URL`, `ELEVENLABS_PROXY_KEY`, `ELEVENLABS_MUSIC_MODEL` and
-`ELEVENLABS_SFX_MODEL` (used by the Realms `elevenlabs.py` script) also work.
-`mediagen config` shows what was picked up and from where.
+```sh
+export MEDIAGEN_PROXY_KEY='op://Vault/Item/field'
+# MEDIAGEN_PROXY_URL defaults to https://proxy.example.com
+mediagen doctor --live sfx
+```
+
+**Direct mode.** Call OpenAI and ElevenLabs with their own keys.
+
+```sh
+export OPENAI_API_KEY=...        # image tools
+export ELEVENLABS_API_KEY=...    # audio tools
+mediagen doctor --mode direct --live sfx
+```
+
+`MEDIAGEN_MODE=auto` (the default) uses the proxy when a proxy key is set,
+else direct mode when a provider key is set. `--mode` overrides it per command.
+Other settings: `MEDIAGEN_OUTPUT_DIR` (default `~/mediagen`),
+`MEDIAGEN_{IMAGE,MUSIC,SFX,SPEECH}_MODEL`, `MEDIAGEN_TIMEOUT` (default `10m`).
 
 ## Use it from an agent (MCP)
 
@@ -89,9 +120,9 @@ mediagen models
 
 A payload can be a file, `-` for stdin, inline JSON, or plain text (used as the
 prompt). `-p` merges inline JSON on top, `--set key=value` sets one field (values
-parse as JSON when they can; dotted keys nest), and `--dry-run` validates without
-calling the proxy. `--json` prints JSON (compact when piped, indented and
-coloured on a terminal).
+parse as JSON when they can; dotted keys nest), `--model` picks the model, and
+`--dry-run` validates and shows the request without sending it
+(`mediagen help payloads`).
 
 ## Adding a provider
 
