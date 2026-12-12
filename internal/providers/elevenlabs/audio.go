@@ -35,6 +35,28 @@ func contains(subs ...string) func(string) bool {
 	}
 }
 
+// isSpeechModel accepts ElevenLabs TTS model ids (eleven_v3, eleven_v4,
+// eleven_multilingual_v2, eleven_flash_v2_5, eleven_turbo_v2_5) and aliases
+// that say what they are ("tts", "narrator"). Words like "flash" alone also
+// name chat models, so they only count after an "eleven" prefix.
+func isSpeechModel(m string) bool {
+	m = strings.ToLower(m)
+	if strings.Contains(m, "tts") || strings.Contains(m, "narrat") {
+		return true
+	}
+	i := strings.Index(m, "eleven_")
+	if i < 0 {
+		return false
+	}
+	rest := m[i+len("eleven_"):]
+	for _, p := range []string{"v3", "v4", "multilingual", "flash", "turbo"} {
+		if strings.HasPrefix(rest, p) {
+			return true
+		}
+	}
+	return false
+}
+
 func init() {
 	tool.Register(&tool.Tool{
 		Name:  "sound_effect",
@@ -81,7 +103,7 @@ func init() {
 			"lines). Needs a voice_id. The file is written to the output directory; the result gives the path.",
 		Aliases:     []string{"tts", "say"},
 		Schema:      speechSchema,
-		Model:       &tool.ModelSpec{Env: "MEDIAGEN_SPEECH_MODEL", Hint: "Use an ElevenLabs text-to-speech alias (e.g. one for eleven_v3 or eleven_multilingual_v2).", Match: contains("eleven_v3", "eleven_v4", "multilingual", "flash", "turbo", "tts", "narrat")},
+		Model:       &tool.ModelSpec{Env: "MEDIAGEN_SPEECH_MODEL", Hint: "Use an ElevenLabs text-to-speech alias (e.g. one for eleven_v3 or eleven_multilingual_v2).", Match: isSpeechModel},
 		WritesFiles: true,
 		Run: func(ctx context.Context, env *tool.Env, args tool.Args) (*tool.Result, error) {
 			path := "/v1/text-to-speech/" + url.PathEscape(args.String("voice_id"))
