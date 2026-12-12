@@ -48,11 +48,14 @@ type Var struct {
 var Vars = []Var{
 	{Name: "MEDIAGEN_MODE", Key: "mode", Description: "direct (call OpenAI/ElevenLabs with your own keys) or proxy (everything through a simple-llm-proxy with one app key)", Default: "direct"},
 	{Name: "MEDIAGEN_OPENAI_API_KEY", Key: "openai.api_key", Description: "OpenAI API key (direct mode, image tools). Falls back to OPENAI_API_KEY", Secret: true},
+	{Name: "MEDIAGEN_OPENAI_API_KEY_FILE", Key: "openai.api_key_file", Description: "File holding the OpenAI API key, used when api_key is not set (keeps the key out of the config file)"},
 	{Name: "MEDIAGEN_OPENAI_BASE_URL", Key: "openai.base_url", Description: "OpenAI API base URL (direct mode)", Default: DefaultOpenAIURL},
 	{Name: "MEDIAGEN_ELEVENLABS_API_KEY", Key: "elevenlabs.api_key", Description: "ElevenLabs API key, sent as xi-api-key (direct mode, audio tools). Falls back to ELEVENLABS_API_KEY", Secret: true},
+	{Name: "MEDIAGEN_ELEVENLABS_API_KEY_FILE", Key: "elevenlabs.api_key_file", Description: "File holding the ElevenLabs API key, used when api_key is not set"},
 	{Name: "MEDIAGEN_ELEVENLABS_BASE_URL", Key: "elevenlabs.base_url", Description: "ElevenLabs API base URL (direct mode)", Default: DefaultElevenLabsURL},
 	{Name: "MEDIAGEN_PROXY_URL", Key: "proxy.url", Description: "Base URL of your simple-llm-proxy, e.g. https://proxy.example.com (proxy mode; required there, no default)"},
 	{Name: "MEDIAGEN_PROXY_KEY", Key: "proxy.key", Description: "Proxy app key, sent as a Bearer token (proxy mode)", Secret: true},
+	{Name: "MEDIAGEN_PROXY_KEY_FILE", Key: "proxy.key_file", Description: "File holding the proxy app key, used when key is not set"},
 	{Name: "MEDIAGEN_OUTPUT_DIR", Key: "output_dir", Description: "Where generated files are written", Default: "~/mediagen"},
 	{Name: "MEDIAGEN_TIMEOUT", Key: "timeout", Description: "Per-request timeout (Go duration)", Default: "10m"},
 	{Name: "MEDIAGEN_IMAGE_MODEL", Key: "models.image", Description: "Default model for image tools (OpenAI model id, or proxy alias in proxy mode)"},
@@ -160,40 +163,80 @@ func (c *Config) SetMode(m string) error {
 }
 
 // Raw returns a setting's value: the environment variable, then its
-// fallback names, then the config file.
+// fallback names, then the config file. For a key, a key file named by
+// NAME_FILE (or key_file in the config file) is read when the key itself is
+// not set at that level; a key file that can't be read counts as unset here
+// (Value reports the error).
 func Raw(name string) string {
-	if v := strings.TrimSpace(os.Getenv(name)); v != "" {
-		return v
-	}
-	for _, alt := range fallbacks[name] {
-		if v := strings.TrimSpace(os.Getenv(alt)); v != "" {
-			return v
-		}
-	}
-	if v := lookupVar(name); v != nil {
-		f, _ := loadFile()
-		return f.Values[v.Key]
-	}
-	return ""
+	v, _, _ := resolve(name)
+	return v
 }
 
 // Source says where a value came from: the variable name, a fallback name,
-// "config file (key)", or "" if unset.
+// "config file (key)", a key file, or "" if unset.
 func Source(name string) string {
-	if strings.TrimSpace(os.Getenv(name)) != "" {
-		return name
+	_, src, _ := resolve(name)
+	return src
+}
+
+// Value is Raw, but reports a key file that can't be read.
+func Value(name string) (string, error) {
+	v, _, err := resolve(name)
+	return v, err
+}
+
+func resolve(name string) (string, string, error) {
+	v := lookupVar(name)
+	fileVar := (*Var)(nil)
+	if v != nil && v.Secret {
+		fileVar = lookupVar(name + "_FILE")
+	}
+	// 1. environment: the key, its fallbacks, then NAME_FILE
+	if val := strings.TrimSpace(os.Getenv(name)); val != "" {
+		return val, name, nil
 	}
 	for _, alt := range fallbacks[name] {
-		if strings.TrimSpace(os.Getenv(alt)) != "" {
-			return alt
+		if val := strings.TrimSpace(os.Getenv(alt)); val != "" {
+			return val, alt, nil
 		}
 	}
-	if v := lookupVar(name); v != nil {
-		if f, _ := loadFile(); f.Values[v.Key] != "" {
-			return "config file (" + v.Key + ")"
+	if fileVar != nil {
+		if path := strings.TrimSpace(os.Getenv(fileVar.Name)); path != "" {
+			return readKeyFile(path, fileVar.Name)
 		}
 	}
-	return ""
+	// 2. config file: the key, then key_file
+	if v == nil {
+		return "", "", nil
+	}
+	f, _ := loadFile()
+	if val := f.Values[v.Key]; val != "" {
+		return val, "config file (" + v.Key + ")", nil
+	}
+	if fileVar != nil {
+		if path := f.Values[fileVar.Key]; path != "" {
+			return readKeyFile(path, "config file ("+fileVar.Key+")")
+		}
+	}
+	return "", "", nil
+}
+
+func readKeyFile(path, from string) (string, string, error) {
+	path = ExpandHome(path)
+	src := "key file " + path + " (from " + from + ")"
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", src, errs.Wrap(errs.Config, err, "could not read the key file %s", path).
+			With("set by", from).
+			Hint("create it containing just the key, e.g. printf '%%s' 'KEY' > %s && chmod 600 %s", path, path).
+			Hint("or fix the path in %s", from)
+	}
+	k := strings.TrimSpace(string(b))
+	if k == "" {
+		return "", src, errs.New(errs.Config, "the key file %s is empty", path).With("set by", from).
+			Hint("put the key in it, on one line")
+	}
+	return k, src, nil
 }
 
 func lookupVar(name string) *Var {
@@ -203,12 +246,6 @@ func lookupVar(name string) *Var {
 		}
 	}
 	return nil
-}
-
-// Value returns a variable's value. It never fails today; the error return
-// keeps call sites ready for validation.
-func Value(name string) (string, error) {
-	return Raw(name), nil
 }
 
 // ExpandHome turns a leading ~ into the user's home directory.

@@ -206,6 +206,24 @@ error, so typos don't go unnoticed. A full file:
 		fmt.Fprintf(&b, "  %s / %s%s\n      %s\n", v.Key, v.Name, def, wrap(v.Description, 70, "      "))
 	}
 	b.WriteString(`
+# Keeping keys out of the config file
+
+Each key can live in a file of its own instead: set openai.api_key_file,
+elevenlabs.api_key_file or proxy.key_file in the config file (or
+MEDIAGEN_OPENAI_API_KEY_FILE, MEDIAGEN_ELEVENLABS_API_KEY_FILE,
+MEDIAGEN_PROXY_KEY_FILE). The file holds just the key; surrounding
+whitespace is ignored. Rotating the key means replacing that file only.
+
+  [proxy]
+  url = "https://proxy.example.com"
+  key_file = "~/.config/mediagen/proxy.key"
+
+  $ printf '%s' 'THE-KEY' > ~/.config/mediagen/proxy.key
+  $ chmod 600 ~/.config/mediagen/proxy.key
+
+A key set directly wins over a key file at the same level, and environment
+variables win over the config file.
+
 # Fallback environment names
 
   MEDIAGEN_OPENAI_API_KEY       OPENAI_API_KEY

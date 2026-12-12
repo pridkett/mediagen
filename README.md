@@ -86,6 +86,10 @@ key = "..."
 or `--mode proxy` / `MEDIAGEN_MODE=proxy` with `MEDIAGEN_PROXY_URL` and
 `MEDIAGEN_PROXY_KEY`.
 
+Any key can live in a file of its own instead (`api_key_file` /
+`key_file`, e.g. `key_file = "~/.config/mediagen/proxy.key"`), so rotating
+it never touches the config.
+
 Other settings: `output_dir` (default `~/mediagen`), `timeout` (default `10m`),
 and a default model per tool under `[models]`. mediagen reads plain values
 only; to keep keys in a secret manager, have it inject them as environment

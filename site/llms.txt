@@ -26,6 +26,7 @@ The MCP tool name comes first, then its CLI name.
 - Precedence: command-line flags, then environment variables, then the config file, then defaults. `mediagen config` shows every setting, its value and its source.
 - Direct mode (default): `[openai] api_key` for image tools and `[elevenlabs] api_key` for audio tools, or the `OPENAI_API_KEY` / `ELEVENLABS_API_KEY` environment variables.
 - Proxy mode: `mode = "proxy"` with `[proxy] url` and `[proxy] key`, or `--mode proxy` with `MEDIAGEN_PROXY_URL` and `MEDIAGEN_PROXY_KEY`. There is no default proxy URL. Model names are then proxy aliases.
+- Any key can be kept in its own file: `[openai] api_key_file`, `[elevenlabs] api_key_file`, `[proxy] key_file` (or the same variable names with `_FILE`). The file holds just the key.
 - Other keys: `output_dir` (default `~/mediagen`), `timeout` (default `10m`), and `[models] image|music|sfx|speech` for per-tool default models.
 - [Sample config.toml](https://pridkett.github.io/mediagen/config.toml)
 
