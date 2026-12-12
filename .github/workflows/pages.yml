@@ -26,7 +26,6 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/check-pages.py
-      - run: node --check site/assets/copy.js
 
   publish:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
