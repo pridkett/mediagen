@@ -93,8 +93,9 @@ means the alias doesn't exist; a 403 means this app key isn't allowed to use it
   $ mediagen doctor --mode direct --live sfx
   $ mediagen --mode direct image "a red fox" --set quality=low
 
-You only need the key for the provider you use. Direct mode is also chosen
-automatically when no proxy key is set but a provider key is (MEDIAGEN_MODE=auto).
+You only need the key for the provider you use. Direct mode is never chosen
+automatically: pass --mode direct or set MEDIAGEN_MODE=direct. Those calls bill
+your own OpenAI / ElevenLabs accounts, not the proxy's.
 
 By hand with curl:
 
@@ -212,9 +213,9 @@ same; only where requests go and how models are named differ.
 
 # Choosing
 
-  --mode proxy|direct|auto on any command, or MEDIAGEN_MODE. auto (the default)
-  picks proxy when a proxy key is set, else direct when a provider key is set,
-  else proxy. ` + "`mediagen config`" + ` prints the mode and the reason it was chosen.`
+  Proxy is the default. Direct mode is used only when you ask for it, with
+  --mode direct on any command or MEDIAGEN_MODE=direct, because its calls bill
+  your own OpenAI and ElevenLabs accounts. ` + "`mediagen config`" + ` prints the mode and the reason it was chosen.`
 
 const mcpText = `# MCP
 

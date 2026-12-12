@@ -36,7 +36,7 @@ type command struct {
 // globalFlags work with every command.
 var globalFlags = []flagDoc{
 	{"--json", "", "Machine-readable output. Compact on a pipe; indented and coloured on a terminal. Errors become {\"error\":{...}} on stdout."},
-	{"--mode", "MODE", "proxy (default when a proxy key is set), direct, or auto. Overrides MEDIAGEN_MODE."},
+	{"--mode", "MODE", "proxy (the default) or direct (calls OpenAI/ElevenLabs with your own keys, billing those accounts). Overrides MEDIAGEN_MODE."},
 	{"--color / --no-color", "", "Force colour on or off. Default: on when the stream is a terminal and NO_COLOR is unset."},
 	{"-h, --help", "", "Show help for the command (or tool) instead of running it."},
 }

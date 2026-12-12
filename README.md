@@ -66,8 +66,9 @@ export ELEVENLABS_API_KEY=...    # audio tools
 mediagen doctor --mode direct --live sfx
 ```
 
-`MEDIAGEN_MODE=auto` (the default) uses the proxy when a proxy key is set,
-else direct mode when a provider key is set. `--mode` overrides it per command.
+Proxy mode is the default. Direct mode is only used when you ask for it
+(`--mode direct` or `MEDIAGEN_MODE=direct`), because it bills your own
+provider accounts.
 Other settings: `MEDIAGEN_OUTPUT_DIR` (default `~/mediagen`),
 `MEDIAGEN_{IMAGE,MUSIC,SFX,SPEECH}_MODEL`, `MEDIAGEN_TIMEOUT` (default `10m`).
 

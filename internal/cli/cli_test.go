@@ -138,6 +138,7 @@ func TestDirectModeElevenLabs(t *testing.T) {
 	}))
 	defer srv.Close()
 	t.Setenv("ELEVENLABS_API_KEY", "el-key")
+	t.Setenv("MEDIAGEN_MODE", "direct")
 	t.Setenv("MEDIAGEN_ELEVENLABS_BASE_URL", srv.URL+"/v1")
 	out, errOut, code := run(t, "sfx", "boom", "--json")
 	if code != 0 {
@@ -183,5 +184,29 @@ func TestDoctorJSON(t *testing.T) {
 	out, _, code = run(t, "doctor", "--json")
 	if code != 5 || !strings.Contains(out, "bad key") {
 		t.Errorf("doctor with bad key: code %d %s", code, out)
+	}
+}
+
+func TestMissingPayloadFileIsNotAPrompt(t *testing.T) {
+	cleanEnv(t)
+	t.Setenv("MEDIAGEN_PROXY_KEY", "x")
+	t.Setenv("MEDIAGEN_SFX_MODEL", "elevenlabs/eleven_text_to_sound_v3")
+	_, errOut, code := run(t, "sfx", "coin.json")
+	if code != 8 || !strings.Contains(errOut, "does not exist") || !strings.Contains(errOut, "--set text=") {
+		t.Errorf("code %d:\n%s", code, errOut)
+	}
+	// a one-word prompt without an extension is still a prompt
+	out, _, code := run(t, "sfx", "boom", "--dry-run", "--json")
+	if code != 0 || !strings.Contains(out, `"text":"boom"`) {
+		t.Errorf("one-word prompt: code %d %s", code, out)
+	}
+}
+
+func TestDirectModeIsNeverAutomatic(t *testing.T) {
+	cleanEnv(t)
+	t.Setenv("OPENAI_API_KEY", "sk")
+	out, _, _ := run(t, "config", "--json")
+	if !strings.Contains(out, `"mode":"proxy"`) {
+		t.Errorf("provider key alone must not switch to direct: %s", out)
 	}
 }
