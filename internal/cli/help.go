@@ -60,8 +60,8 @@ func overview() string {
 	w := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
 	w("%s %s\n", bold("mediagen"), dim(g.version))
 	w("%s\n\n", wrap("Generate images, music, sound effects and speech from the shell or from an AI agent over MCP. "+
-		"Requests normally go through simple-llm-proxy (one app key; the proxy holds the provider keys), or straight to "+
-		"OpenAI and ElevenLabs in direct mode. Every tool documents its arguments as JSON Schema, and the CLI and the MCP server run the same code.", 78, ""))
+		"By default it calls OpenAI (images) and ElevenLabs (audio) directly with your own keys; proxy mode sends everything "+
+		"through a simple-llm-proxy with one app key instead. Settings live in ~/.config/mediagen/config.toml or environment variables. Every tool documents its arguments as JSON Schema, and the CLI and the MCP server run the same code.", 78, ""))
 	w("%s\n", bold("USAGE"))
 	w("  mediagen %s [PAYLOAD] [flags]      run a generation tool\n", cyan("TOOL"))
 	w("  mediagen %s [args] [flags]      run a built-in command\n", cyan("COMMAND"))
@@ -92,8 +92,7 @@ func overview() string {
 		w("%s\n", flagLine(f))
 	}
 	w("\n%s\n", bold("QUICK START"))
-	w("%s\n", styleText(`  $ export MEDIAGEN_PROXY_URL=https://proxy.example.com   # your simple-llm-proxy
-  $ export MEDIAGEN_PROXY_KEY=sk-...                   # its app key
+	w("%s\n", styleText(`  $ mediagen config init                # writes ~/.config/mediagen/config.toml; add your keys
   $ mediagen doctor                     # check settings, connection and models
   $ mediagen sfx "retro 8-bit coin pickup" --set duration_seconds=0.6
   $ mediagen image "pixel-art tavern sign" --set quality=low --json
@@ -291,10 +290,10 @@ func showToolHelp(t *tool.Tool) error {
 
 	if t.Model != nil {
 		w("\n%s\n", bold("MODEL"))
-		w("  %s %s\n", dim("proxy: "), wrap("a simple-llm-proxy alias. If \"model\" is not given: $"+t.Model.Env+", else the first alias on your key that suits this tool. "+t.Model.Hint+" `mediagen models` shows them and the default.", 68, "          "))
 		if t.Model.DirectDefault != "" {
 			w("  %s %s\n", dim("direct:"), wrap("the provider's model id; default "+t.Model.DirectDefault+". Known: "+strings.Join(t.Model.DirectChoices, ", ")+".", 68, "          "))
 		}
+		w("  %s %s\n", dim("proxy: "), wrap("a simple-llm-proxy alias. If \"model\" is not given: $"+t.Model.Env+", else the first alias on your key that suits this tool. "+t.Model.Hint+" `mediagen models` shows them and the default.", 68, "          "))
 	}
 	if t.Output != "" {
 		w("\n%s\n  %s\n", bold("OUTPUT"), wrap(t.Output+" Files go to $MEDIAGEN_OUTPUT_DIR (or --out); see `mediagen help output`.", 76, "  "))
@@ -356,7 +355,7 @@ func manual() map[string]any {
 	return map[string]any{
 		"name":         "mediagen",
 		"version":      g.version,
-		"summary":      "Generate images, music, sound effects and speech via simple-llm-proxy (or directly), from the CLI or over MCP.",
+		"summary":      "Generate images, music, sound effects and speech with OpenAI and ElevenLabs (directly, or through a simple-llm-proxy), from the CLI or over MCP.",
 		"usage":        []string{"mediagen TOOL [PAYLOAD] [flags]", "mediagen COMMAND [args] [flags]", "mediagen help [COMMAND|TOOL|TOPIC] [--json]"},
 		"commands":     commands,
 		"tools":        tools,

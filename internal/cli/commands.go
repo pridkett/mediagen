@@ -5,6 +5,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -36,7 +38,7 @@ type command struct {
 // globalFlags work with every command.
 var globalFlags = []flagDoc{
 	{"--json", "", "Machine-readable output. Compact on a pipe; indented and coloured on a terminal. Errors become {\"error\":{...}} on stdout."},
-	{"--mode", "MODE", "proxy (the default) or direct (calls OpenAI/ElevenLabs with your own keys, billing those accounts). Overrides MEDIAGEN_MODE."},
+	{"--mode", "MODE", "direct (the default: OpenAI/ElevenLabs with your own keys) or proxy (through a simple-llm-proxy). Overrides MEDIAGEN_MODE and the config file."},
 	{"--color / --no-color", "", "Force colour on or off. Default: on when the stream is a terminal and NO_COLOR is unset."},
 	{"-h, --help", "", "Show help for the command (or tool) instead of running it."},
 }
@@ -86,14 +88,19 @@ func init() {
 			Run:      runDoctor,
 		},
 		{
-			Name: "config", Summary: "Show every setting, its value and where it came from",
-			Usage: "mediagen config [--json]",
-			Details: "Lists every environment variable mediagen reads, the value in effect (keys are masked)" +
-				", and its source: the variable name, a fallback name, or \"default\". " +
-				"Also shows the mode and why it was chosen, and where each provider's requests will go.",
-			Examples: []string{"mediagen config", "mediagen config --json", "mediagen config --mode direct"},
-			SeeAlso:  []string{"help config", "doctor"},
-			Run:      runConfig,
+			Name: "config", Summary: "Show settings, find or create the config file",
+			Usage: "mediagen config [show | path | init [--force]] [--json]",
+			Details: "Settings come from (highest first) flags, environment variables, the config file, defaults. " +
+				"The file is TOML at $MEDIAGEN_CONFIG, else $XDG_CONFIG_HOME/mediagen/config.toml, else ~/.config/mediagen/config.toml. " +
+				"`config` (or `config show`) lists every setting: its file key, environment variable, the value in effect " +
+				"(keys masked) and where it came from; plus the mode, why it was chosen, and where each tool's requests go. " +
+				"`config path` prints the file's path and whether it exists. `config init` writes a commented template there " +
+				"(mode 0600, directory 0700; --mode proxy starts it in proxy mode); it refuses to overwrite an existing file without --force.",
+			Flags: []flagDoc{{"--force", "", "config init: overwrite an existing file."}},
+			Examples: []string{"mediagen config", "mediagen config --json", "mediagen config path", "mediagen config init",
+				"mediagen config init --mode proxy", "MEDIAGEN_CONFIG=./test.toml mediagen config"},
+			SeeAlso: []string{"help config", "doctor"},
+			Run:     runConfig,
 		},
 		{
 			Name: "tools", Summary: "List the generation tools",
@@ -290,8 +297,38 @@ func unknownTool(name string) *errs.Error {
 }
 
 func runConfig(ctx context.Context, args []string) error {
-	if len(args) > 0 {
-		return usageErr("config takes no arguments (did you mean `mediagen help config`?)")
+	sub := "show"
+	force := false
+	var rest []string
+	for _, a := range args {
+		if a == "--force" || a == "-f" {
+			force = true
+			continue
+		}
+		rest = append(rest, a)
+	}
+	if len(rest) > 0 {
+		sub = rest[0]
+		rest = rest[1:]
+	}
+	if len(rest) > 0 {
+		return usageErr("unexpected argument %q after `config %s`", rest[0], sub)
+	}
+	switch sub {
+	case "show":
+	case "path":
+		return runConfigPath()
+	case "init":
+		return runConfigInit(force)
+	default:
+		e := usageErr("unknown config subcommand %q", sub).With("subcommands", "show, path, init")
+		if sub == "help" {
+			e.Hint("did you mean `mediagen help config`?")
+		}
+		return e
+	}
+	if force {
+		return usageErr("--force only applies to `mediagen config init`")
 	}
 	env, err := newEnv("")
 	if err != nil {
@@ -300,6 +337,7 @@ func runConfig(ctx context.Context, args []string) error {
 	cfg := env.Config
 	type entry struct {
 		Name        string `json:"name"`
+		Key         string `json:"file_key"`
 		Value       string `json:"value"`
 		Source      string `json:"source"`
 		Description string `json:"description"`
@@ -325,9 +363,12 @@ func runConfig(ctx context.Context, args []string) error {
 		case "MEDIAGEN_ELEVENLABS_BASE_URL":
 			val = cfg.ElevenLabsURL
 		case "MEDIAGEN_MODE":
-			val = string(cfg.Mode) + " (" + cfg.ModeReason + ")"
+			val = string(cfg.Mode)
+			if cfg.ModeReason != src && cfg.ModeReason != "the default" {
+				val += " (" + cfg.ModeReason + ")"
+			}
 		}
-		vars = append(vars, entry{v.Name, val, src, v.Description})
+		vars = append(vars, entry{v.Name, v.Key, val, src, v.Description})
 	}
 	routes := map[string]any{}
 	for _, t := range tool.All() {
@@ -341,7 +382,9 @@ func runConfig(ctx context.Context, args []string) error {
 		}
 		routes[t.Name] = map[string]string{"url": ep.BaseURL + path, "key": ep.KeyVar, "auth": ep.AuthHeader}
 	}
+	file, _ := config.LoadFile()
 	out := map[string]any{
+		"config_file": map[string]any{"path": file.Path, "exists": file.Exists},
 		"mode":        cfg.Mode,
 		"mode_reason": cfg.ModeReason,
 		"output_dir":  cfg.OutputDir,
@@ -353,13 +396,19 @@ func runConfig(ctx context.Context, args []string) error {
 		return printJSON(out)
 	}
 	fmt.Printf("%s %s  %s\n", bold("mode:"), cyan(string(cfg.Mode)), dim("("+cfg.ModeReason+")"))
-	fmt.Printf("%s %s\n\n", bold("output:"), cfg.OutputDir)
+	fmt.Printf("%s %s\n", bold("output:"), cfg.OutputDir)
+	fstate := dim("(not created; `mediagen config init` writes one)")
+	if file.Exists {
+		fstate = green("(loaded)")
+	}
+	fmt.Printf("%s %s %s\n\n", bold("config file:"), file.Path, fstate)
+	fmt.Printf("  %s\n", dim(fmt.Sprintf("%-20s %-30s %s", "FILE KEY", "ENV VARIABLE", "VALUE  SOURCE")))
 	for _, e := range vars {
 		val := e.Value
 		if e.Source == "unset" {
 			val = dim("(unset)")
 		}
-		fmt.Printf("  %-30s %s  %s\n", e.Name, val, dim(e.Source))
+		fmt.Printf("  %-20s %-30s %s  %s\n", e.Key, e.Name, val, dim(e.Source))
 	}
 	fmt.Printf("\n%s\n", bold("requests go to:"))
 	for _, name := range sortedKeys(routes) {
@@ -367,6 +416,53 @@ func runConfig(ctx context.Context, args []string) error {
 		fmt.Printf("  %-16s %s  %s\n", name, r["url"], dim("key "+r["key"]+" via "+r["auth"]))
 	}
 	fmt.Printf("\n%s\n", dim("`mediagen help config` explains each variable; `mediagen doctor` tests the connection."))
+	return nil
+}
+
+func runConfigPath() error {
+	f, err := config.LoadFile()
+	out := map[string]any{"path": f.Path, "exists": f.Exists}
+	if err != nil {
+		out["error"] = errs.As(err).Message
+	}
+	if g.json {
+		return printJSON(out)
+	}
+	fmt.Println(f.Path)
+	if !f.Exists {
+		fmt.Fprintln(os.Stderr, dim("(does not exist yet; `mediagen config init` creates it)"))
+	}
+	return err
+}
+
+func runConfigInit(force bool) error {
+	path := config.Path()
+	if _, err := os.Stat(path); err == nil && !force {
+		return errs.New(errs.Usage, "%s already exists", path).
+			Hint("edit it directly, or `mediagen config init --force` to replace it with a fresh template").
+			Hint("`mediagen config` shows what it currently sets")
+	}
+	mode := config.ModeDirect
+	if g.mode != "" {
+		var c config.Config
+		if err := c.SetMode(g.mode); err != nil {
+			return err
+		}
+		mode = c.Mode
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return errs.Wrap(errs.IO, err, "could not create the config directory").With("path", filepath.Dir(path))
+	}
+	if err := os.WriteFile(path, []byte(config.Template(mode)), 0o600); err != nil {
+		return errs.Wrap(errs.IO, err, "could not write the config file").With("path", path)
+	}
+	_ = os.Chmod(path, 0o600) // WriteFile keeps an existing file's mode
+	config.ResetFile()
+	if g.json {
+		return printJSON(map[string]any{"path": path, "created": true, "mode": mode})
+	}
+	fmt.Printf("%s %s %s\n", green("✓"), "wrote", path)
+	fmt.Println(dim("Fill in your keys there, then run `mediagen doctor` to test the connection."))
 	return nil
 }
 

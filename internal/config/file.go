@@ -1,0 +1,204 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/pridkett/mediagen/internal/errs"
+)
+
+// File is the parsed config file.
+type File struct {
+	Path   string            `json:"path"`
+	Exists bool              `json:"exists"`
+	Values map[string]string `json:"-"` // dotted key -> value
+	// Perm is the file's permission bits, for the "keys readable by others" check.
+	Perm fs.FileMode `json:"-"`
+}
+
+var (
+	fileMu    sync.Mutex
+	fileCache *File
+	fileErr   error
+)
+
+// Path is the config file mediagen reads: $MEDIAGEN_CONFIG, else
+// $XDG_CONFIG_HOME/mediagen/config.toml, else ~/.config/mediagen/config.toml
+// (on every OS, macOS included).
+func Path() string {
+	if p := strings.TrimSpace(os.Getenv("MEDIAGEN_CONFIG")); p != "" {
+		return ExpandHome(p)
+	}
+	if x := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); x != "" {
+		return filepath.Join(x, "mediagen", "config.toml")
+	}
+	return ExpandHome("~/.config/mediagen/config.toml")
+}
+
+// LoadFile reads the config file. A missing file is not an error.
+func LoadFile() (*File, error) { return loadFile() }
+
+func loadFile() (*File, error) {
+	fileMu.Lock()
+	defer fileMu.Unlock()
+	path := Path()
+	if fileCache != nil && fileCache.Path == path {
+		return fileCache, fileErr
+	}
+	fileCache, fileErr = readFile(path)
+	return fileCache, fileErr
+}
+
+func readFile(path string) (*File, error) {
+	f := &File{Path: path, Values: map[string]string{}}
+	st, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return f, nil
+	}
+	if err != nil {
+		return f, errs.Wrap(errs.Config, err, "could not read the config file").With("path", path).
+			Hint("fix its permissions, or point MEDIAGEN_CONFIG at another file")
+	}
+	f.Exists, f.Perm = true, st.Mode().Perm()
+	var raw map[string]any
+	md, err := toml.DecodeFile(path, &raw)
+	if err != nil {
+		e := errs.Wrap(errs.Config, err, "the config file is not valid TOML").With("path", path)
+		var pe toml.ParseError
+		if errors.As(err, &pe) {
+			e.With("line", fmt.Sprint(pe.Position.Line))
+		}
+		return f, e.Hint("`mediagen config init --force` writes a fresh commented template (it overwrites the file)").
+			Hint("`mediagen help config` shows the file's format")
+	}
+	known := map[string]bool{}
+	for _, v := range Vars {
+		known[v.Key] = true
+	}
+	var unknown []string
+	for _, k := range md.Keys() {
+		key := k.String()
+		val, ok := lookupPath(raw, k)
+		if !ok {
+			continue
+		}
+		if _, isTable := val.(map[string]any); isTable {
+			continue
+		}
+		if !known[key] {
+			unknown = append(unknown, key)
+			continue
+		}
+		f.Values[key] = strings.TrimSpace(fmt.Sprint(val))
+	}
+	if len(unknown) > 0 {
+		sort.Strings(unknown)
+		e := errs.New(errs.Config, "unknown setting(s) in the config file: %s", strings.Join(unknown, ", ")).With("path", path)
+		for _, u := range unknown {
+			if s := closestKey(u); s != "" {
+				e.Hint("%s: did you mean %s?", u, s)
+			}
+		}
+		return f, e.Hint("valid keys: %s", strings.Join(Keys(), ", ")).
+			Hint("`mediagen help config` explains each one")
+	}
+	return f, nil
+}
+
+func lookupPath(m map[string]any, k toml.Key) (any, bool) {
+	var cur any = m
+	for _, part := range k {
+		mm, ok := cur.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		cur, ok = mm[part]
+		if !ok {
+			return nil, false
+		}
+	}
+	return cur, true
+}
+
+// Keys lists every config-file key.
+func Keys() []string {
+	out := make([]string, 0, len(Vars))
+	for _, v := range Vars {
+		out = append(out, v.Key)
+	}
+	return out
+}
+
+func closestKey(k string) string {
+	last := k[strings.LastIndex(k, ".")+1:]
+	for _, v := range Vars {
+		if strings.HasSuffix(v.Key, "."+last) || v.Key == last {
+			return v.Key
+		}
+	}
+	return ""
+}
+
+// HasSecrets reports whether the file holds any key.
+func (f *File) HasSecrets() bool {
+	for _, v := range Vars {
+		if v.Secret && f.Values[v.Key] != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// Template is what `mediagen config init` writes.
+func Template(mode Mode) string {
+	if mode == "" {
+		mode = ModeDirect
+	}
+	return fmt.Sprintf(`# mediagen settings. Environment variables override anything here, and
+# command-line flags override both. `+"`mediagen config`"+` shows what's in effect and
+# where each value came from; `+"`mediagen help config`"+` explains every key.
+#
+# This file can hold API keys: keep it private (mediagen creates it as 0600).
+
+# direct: call OpenAI and ElevenLabs with your own keys (the default).
+# proxy:  send everything through a simple-llm-proxy with one app key.
+mode = %q
+
+# output_dir = "~/mediagen"
+# timeout = "10m"
+
+[openai]          # direct mode, image tools
+# api_key = "sk-..."
+# base_url = "https://api.openai.com"
+
+[elevenlabs]      # direct mode, audio tools
+# api_key = "..."
+# base_url = "https://api.elevenlabs.io"
+
+[proxy]           # proxy mode
+# url = "https://proxy.example.com"
+# key = "..."
+
+[models]          # default model per tool; provider ids in direct mode, aliases in proxy mode
+# image = "gpt-image-2.6-sunburst"
+# music = "music_v2"
+# sfx = "eleven_text_to_sound_v3"
+# speech = "eleven_multilingual_v2"
+`, string(mode))
+}
+
+// ResetFile forgets the cached file, so the next read sees changes
+// (after `config init`, and in tests).
+func ResetFile() {
+	fileMu.Lock()
+	fileCache, fileErr = nil, nil
+	fileMu.Unlock()
+}

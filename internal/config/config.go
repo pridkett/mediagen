@@ -1,7 +1,11 @@
-// Package config reads mediagen's settings from the environment.
+// Package config reads mediagen's settings from the environment and from
+// an optional TOML file (~/.config/mediagen/config.toml).
 //
-// Every setting is an environment variable, read as a plain value. There is
-// no secret-manager integration and no default proxy URL.
+// Precedence, highest first: command-line flags, environment variables, the
+// config file, built-in defaults. Values are plain strings: there is no
+// secret-manager integration and no default proxy URL. Direct mode (calling
+// OpenAI and ElevenLabs with your own keys) is the default; proxy mode is
+// opt-in.
 package config
 
 import (
@@ -24,35 +28,37 @@ const (
 type Mode string
 
 const (
+	// ModeDirect calls OpenAI and ElevenLabs directly with their own keys (the default).
+	ModeDirect Mode = "direct"
 	// ModeProxy sends everything through simple-llm-proxy with one app key.
 	ModeProxy Mode = "proxy"
-	// ModeDirect calls OpenAI and ElevenLabs directly with their own keys.
-	ModeDirect Mode = "direct"
 )
 
-// Var describes one environment variable, for `mediagen config` and the docs.
+// Var describes one setting, for `mediagen config` and the docs. Name is
+// its environment variable; Key is its dotted key in the config file.
 type Var struct {
 	Name        string
+	Key         string
 	Description string
 	Default     string
 	Secret      bool
 }
 
-// Vars lists every variable mediagen reads.
+// Vars lists every setting mediagen reads.
 var Vars = []Var{
-	{Name: "MEDIAGEN_MODE", Description: "proxy (through simple-llm-proxy) or direct (bills your own OpenAI/ElevenLabs accounts; only used when asked for explicitly)", Default: "proxy"},
-	{Name: "MEDIAGEN_PROXY_URL", Description: "Base URL of your simple-llm-proxy, e.g. https://proxy.example.com (required in proxy mode; no default)"},
-	{Name: "MEDIAGEN_PROXY_KEY", Description: "Proxy app key, sent as a Bearer token (proxy mode)", Secret: true},
-	{Name: "MEDIAGEN_OPENAI_API_KEY", Description: "OpenAI API key (direct mode). Falls back to OPENAI_API_KEY", Secret: true},
-	{Name: "MEDIAGEN_OPENAI_BASE_URL", Description: "OpenAI API base URL (direct mode)", Default: DefaultOpenAIURL},
-	{Name: "MEDIAGEN_ELEVENLABS_API_KEY", Description: "ElevenLabs API key, sent as xi-api-key (direct mode). Falls back to ELEVENLABS_API_KEY", Secret: true},
-	{Name: "MEDIAGEN_ELEVENLABS_BASE_URL", Description: "ElevenLabs API base URL (direct mode)", Default: DefaultElevenLabsURL},
-	{Name: "MEDIAGEN_OUTPUT_DIR", Description: "Where generated files are written", Default: "~/mediagen"},
-	{Name: "MEDIAGEN_IMAGE_MODEL", Description: "Default model for image tools (proxy alias, or OpenAI model id in direct mode)"},
-	{Name: "MEDIAGEN_MUSIC_MODEL", Description: "Default model for music_compose (proxy alias, or ElevenLabs model_id)"},
-	{Name: "MEDIAGEN_SFX_MODEL", Description: "Default model for sound_effect (proxy alias, or ElevenLabs model_id)"},
-	{Name: "MEDIAGEN_SPEECH_MODEL", Description: "Default model for speech (proxy alias, or ElevenLabs model_id)"},
-	{Name: "MEDIAGEN_TIMEOUT", Description: "Per-request timeout (Go duration)", Default: "10m"},
+	{Name: "MEDIAGEN_MODE", Key: "mode", Description: "direct (call OpenAI/ElevenLabs with your own keys) or proxy (everything through a simple-llm-proxy with one app key)", Default: "direct"},
+	{Name: "MEDIAGEN_OPENAI_API_KEY", Key: "openai.api_key", Description: "OpenAI API key (direct mode, image tools). Falls back to OPENAI_API_KEY", Secret: true},
+	{Name: "MEDIAGEN_OPENAI_BASE_URL", Key: "openai.base_url", Description: "OpenAI API base URL (direct mode)", Default: DefaultOpenAIURL},
+	{Name: "MEDIAGEN_ELEVENLABS_API_KEY", Key: "elevenlabs.api_key", Description: "ElevenLabs API key, sent as xi-api-key (direct mode, audio tools). Falls back to ELEVENLABS_API_KEY", Secret: true},
+	{Name: "MEDIAGEN_ELEVENLABS_BASE_URL", Key: "elevenlabs.base_url", Description: "ElevenLabs API base URL (direct mode)", Default: DefaultElevenLabsURL},
+	{Name: "MEDIAGEN_PROXY_URL", Key: "proxy.url", Description: "Base URL of your simple-llm-proxy, e.g. https://proxy.example.com (proxy mode; required there, no default)"},
+	{Name: "MEDIAGEN_PROXY_KEY", Key: "proxy.key", Description: "Proxy app key, sent as a Bearer token (proxy mode)", Secret: true},
+	{Name: "MEDIAGEN_OUTPUT_DIR", Key: "output_dir", Description: "Where generated files are written", Default: "~/mediagen"},
+	{Name: "MEDIAGEN_TIMEOUT", Key: "timeout", Description: "Per-request timeout (Go duration)", Default: "10m"},
+	{Name: "MEDIAGEN_IMAGE_MODEL", Key: "models.image", Description: "Default model for image tools (OpenAI model id, or proxy alias in proxy mode)"},
+	{Name: "MEDIAGEN_MUSIC_MODEL", Key: "models.music", Description: "Default model for music_compose (ElevenLabs model_id, or proxy alias)"},
+	{Name: "MEDIAGEN_SFX_MODEL", Key: "models.sfx", Description: "Default model for sound_effect (ElevenLabs model_id, or proxy alias)"},
+	{Name: "MEDIAGEN_SPEECH_MODEL", Key: "models.speech", Description: "Default model for speech (ElevenLabs model_id, or proxy alias)"},
 }
 
 // fallbacks lets existing setups (the Realms elevenlabs.py script) work unchanged.
@@ -78,8 +84,11 @@ type Config struct {
 	Timeout       time.Duration
 }
 
-// Load reads the environment.
+// Load reads the config file (if any) and the environment.
 func Load() (*Config, error) {
+	if _, err := loadFile(); err != nil {
+		return nil, err
+	}
 	c := &Config{}
 	for _, u := range []struct {
 		dst  *string
@@ -113,6 +122,9 @@ func Load() (*Config, error) {
 	if err := c.SetMode(Raw("MEDIAGEN_MODE")); err != nil {
 		return nil, err
 	}
+	if src := Source("MEDIAGEN_MODE"); src != "" {
+		c.ModeReason = src
+	}
 	out := Raw("MEDIAGEN_OUTPUT_DIR")
 	if out == "" {
 		out = "~/mediagen"
@@ -131,26 +143,24 @@ func Load() (*Config, error) {
 	return c, nil
 }
 
-// SetMode applies "proxy", "direct" or "" (proxy). Direct mode is never
-// picked automatically, because its calls bill the provider accounts directly.
+// SetMode applies "direct", "proxy" or "" (direct, the default).
 func (c *Config) SetMode(m string) error {
 	switch strings.ToLower(strings.TrimSpace(m)) {
-	case "", "proxy":
-		c.Mode, c.ModeReason = ModeProxy, "the default"
-		if m != "" {
-			c.ModeReason = "MEDIAGEN_MODE=proxy"
-		}
-	case "direct":
-		c.Mode, c.ModeReason = ModeDirect, "MEDIAGEN_MODE=direct"
+	case "", "direct":
+		c.Mode, c.ModeReason = ModeDirect, "the default"
+	case "proxy":
+		c.Mode, c.ModeReason = ModeProxy, "set"
 	default:
 		return errs.New(errs.Config, "unknown mode %q", m).
-			Hint("use --mode proxy or --mode direct, or set MEDIAGEN_MODE to one of those").
-			Hint("proxy is the default; direct calls OpenAI/ElevenLabs with your own keys and bills those accounts")
+			With("config file", Path()).
+			Hint("use --mode direct or --mode proxy, set MEDIAGEN_MODE, or put mode = \"direct\" / \"proxy\" in the config file").
+			Hint("direct (the default) calls OpenAI/ElevenLabs with your own keys; proxy sends everything through a simple-llm-proxy")
 	}
 	return nil
 }
 
-// Raw returns a variable's unresolved value, honouring fallback names.
+// Raw returns a setting's value: the environment variable, then its
+// fallback names, then the config file.
 func Raw(name string) string {
 	if v := strings.TrimSpace(os.Getenv(name)); v != "" {
 		return v
@@ -160,10 +170,15 @@ func Raw(name string) string {
 			return v
 		}
 	}
+	if v := lookupVar(name); v != nil {
+		f, _ := loadFile()
+		return f.Values[v.Key]
+	}
 	return ""
 }
 
-// Source names the variable a value came from, or "" if unset.
+// Source says where a value came from: the variable name, a fallback name,
+// "config file (key)", or "" if unset.
 func Source(name string) string {
 	if strings.TrimSpace(os.Getenv(name)) != "" {
 		return name
@@ -173,7 +188,21 @@ func Source(name string) string {
 			return alt
 		}
 	}
+	if v := lookupVar(name); v != nil {
+		if f, _ := loadFile(); f.Values[v.Key] != "" {
+			return "config file (" + v.Key + ")"
+		}
+	}
 	return ""
+}
+
+func lookupVar(name string) *Var {
+	for i := range Vars {
+		if Vars[i].Name == name {
+			return &Vars[i]
+		}
+	}
+	return nil
 }
 
 // Value returns a variable's value. It never fails today; the error return

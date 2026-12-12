@@ -35,9 +35,9 @@ func topicNames() []string {
 
 func init() {
 	topics = []topic{
-		{"testing", "How to test the connection: proxy (normal) and direct", testingText},
-		{"config", "Every environment variable, fallback names, precedence", configText()},
-		{"modes", "Proxy mode vs direct mode: what changes", modesText},
+		{"testing", "How to test the connection: direct (default) and through a proxy", testingText},
+		{"config", "The config file, every setting, environment variables, precedence", configText()},
+		{"modes", "Direct mode (default) vs proxy mode: what changes", modesText},
 		{"mcp", "Using mediagen from Claude Code, Claude Desktop, Codex, ChatGPT", mcpText},
 		{"payloads", "How to pass arguments: files, stdin, inline JSON, -p, --set", payloadsText},
 		{"output", "Where files go, naming, sidecars, previews, the JSON result", outputText},
@@ -57,21 +57,52 @@ failed and how to fix it, and exits 0 only when everything passed:
   $ mediagen doctor --json             # the same, as data for scripts and agents
 
 What doctor checks, in order:
-  1. settings: mode, URLs, output directory (same as ` + "`mediagen config`" + `)
+  1. settings: mode, URLs, output directory, the config file (same as ` + "`mediagen config`" + `)
   2. keys: each needed key is set
-  3. server: the proxy's /health (proxy) or each provider's API (direct) answers
+  3. server: each provider's API (direct) or the proxy's /health (proxy) answers
   4. auth: GET /v1/models with the key succeeds (401/403 means a bad key)
   5. models: which model every tool would use, and why
   6. live (optional): tiny real generations, saved to a temp dir (or --out)
 
-# Through the proxy (the normal case)
+# Directly against OpenAI and ElevenLabs (the default)
 
-  $ export MEDIAGEN_PROXY_URL=https://proxy.example.com   # required, no default
-  $ export MEDIAGEN_PROXY_KEY=sk-...                   # your proxy app key
+  $ mediagen config init                  # then add api_key under [openai] / [elevenlabs]
+  $ # or, without a file:
+  $ export OPENAI_API_KEY=sk-...          # or MEDIAGEN_OPENAI_API_KEY
+  $ export ELEVENLABS_API_KEY=...         # or MEDIAGEN_ELEVENLABS_API_KEY
   $ mediagen doctor --live sfx
-  $ mediagen models                    # aliases this key may use, default per tool
-  $ mediagen sfx "short retro coin pickup" --set duration_seconds=0.6
-  $ mediagen image "a red fox, watercolour" --set quality=low
+  $ mediagen image "a red fox" --set quality=low
+
+You only need the key for the provider you use: image tools need OpenAI, audio
+tools need ElevenLabs. Calls bill those accounts.
+
+By hand with curl:
+
+  $ curl -sS -H "Authorization: Bearer $OPENAI_API_KEY" https://api.openai.com/v1/models
+  $ curl -sS -H "xi-api-key: $ELEVENLABS_API_KEY" https://api.elevenlabs.io/v1/models
+  $ curl -sS -H "xi-api-key: $ELEVENLABS_API_KEY" -H 'Content-Type: application/json' \
+      -d '{"text":"coin pickup","duration_seconds":1,"model_id":"eleven_text_to_sound_v3"}' \
+      -o /tmp/coin.mp3 https://api.elevenlabs.io/v1/sound-generation
+
+In direct mode "model" is the provider's own id (gpt-image-2.6-sunburst,
+eleven_text_to_sound_v3); proxy-style names like openai/gpt-image-2.6-sunburst
+are accepted and the prefix is dropped.
+
+# Through a simple-llm-proxy
+
+In the config file:
+
+  mode = "proxy"
+  [proxy]
+  url = "https://proxy.example.com"
+  key = "sk-..."
+
+or for one run, without touching the file:
+
+  $ export MEDIAGEN_PROXY_URL=https://proxy.example.com
+  $ export MEDIAGEN_PROXY_KEY=sk-...
+  $ mediagen doctor --mode proxy --live sfx
+  $ mediagen --mode proxy models          # aliases this key may use, default per tool
 
 The same checks by hand with curl, if you want to rule mediagen out:
 
@@ -85,29 +116,6 @@ The same checks by hand with curl, if you want to rule mediagen out:
 In proxy mode "model" is the proxy alias (its model_name). A 404 model_not_found
 means the alias doesn't exist; a 403 means this app key isn't allowed to use it
 (add it to the key's allowed_models in the proxy).
-
-# Directly against OpenAI and ElevenLabs (no proxy)
-
-  $ export OPENAI_API_KEY=sk-...          # or MEDIAGEN_OPENAI_API_KEY
-  $ export ELEVENLABS_API_KEY=...         # or MEDIAGEN_ELEVENLABS_API_KEY
-  $ mediagen doctor --mode direct --live sfx
-  $ mediagen --mode direct image "a red fox" --set quality=low
-
-You only need the key for the provider you use. Direct mode is never chosen
-automatically: pass --mode direct or set MEDIAGEN_MODE=direct. Those calls bill
-your own OpenAI / ElevenLabs accounts, not the proxy's.
-
-By hand with curl:
-
-  $ curl -sS -H "Authorization: Bearer $OPENAI_API_KEY" https://api.openai.com/v1/models
-  $ curl -sS -H "xi-api-key: $ELEVENLABS_API_KEY" https://api.elevenlabs.io/v1/models
-  $ curl -sS -H "xi-api-key: $ELEVENLABS_API_KEY" -H 'Content-Type: application/json' \
-      -d '{"text":"coin pickup","duration_seconds":1,"model_id":"eleven_text_to_sound_v3"}' \
-      -o /tmp/coin.mp3 https://api.elevenlabs.io/v1/sound-generation
-
-In direct mode "model" is the provider's own id (gpt-image-2.6-sunburst,
-eleven_text_to_sound_v3); proxy-style names like openai/gpt-image-2.6-sunburst
-are accepted and the prefix is dropped.
 
 # Testing the MCP server
 
@@ -139,15 +147,55 @@ func configText() string {
 	var b strings.Builder
 	b.WriteString(`# Configuration
 
-Everything is an environment variable; there is no config file and no
-built-in secret-manager integration. mediagen reads plain values only; if you
-keep keys in a secret manager, let it inject them into the environment (most
-have a ` + "`run -- command`" + ` mode). MEDIAGEN_PROXY_URL has no default and
-must be set for proxy mode.
+Settings come from four places; the first one that sets a value wins:
 
-` + "`mediagen config`" + ` shows the value in effect for each and where it came from.
+  1. command-line flags (--mode, --out)
+  2. environment variables (MEDIAGEN_*, plus the fallback names below)
+  3. the config file
+  4. built-in defaults
 
-# Variables
+Values are plain strings. There is no secret-manager integration: if you keep
+keys in one, let it inject them as environment variables (most have a
+` + "`run -- command`" + ` mode). There is no default proxy URL.
+
+` + "`mediagen config`" + ` shows the value in effect for each setting and where it came from.
+
+# The config file
+
+TOML, at the first of:
+
+  $MEDIAGEN_CONFIG
+  $XDG_CONFIG_HOME/mediagen/config.toml
+  ~/.config/mediagen/config.toml        (on macOS too)
+
+It is optional. ` + "`mediagen config path`" + ` prints where it is looked for;
+` + "`mediagen config init`" + ` writes a commented template there (0600, since it can
+hold keys; ` + "`--mode proxy`" + ` starts it in proxy mode). Unknown keys are an
+error, so typos don't go unnoticed. A full file:
+
+  mode = "direct"                   # or "proxy"
+  output_dir = "~/mediagen"
+  timeout = "10m"
+
+  [openai]
+  api_key = "sk-..."
+  base_url = "https://api.openai.com"
+
+  [elevenlabs]
+  api_key = "..."
+  base_url = "https://api.elevenlabs.io"
+
+  [proxy]
+  url = "https://proxy.example.com"
+  key = "..."
+
+  [models]
+  image = "gpt-image-2.6-sunburst"
+  music = "music_v2"
+  sfx = "eleven_text_to_sound_v3"
+  speech = "eleven_multilingual_v2"
+
+# Settings
 
 `)
 	for _, v := range config.Vars {
@@ -155,16 +203,16 @@ must be set for proxy mode.
 		if v.Default != "" {
 			def = " (default " + v.Default + ")"
 		}
-		fmt.Fprintf(&b, "  %s%s\n      %s\n", v.Name, def, wrap(v.Description, 70, "      "))
+		fmt.Fprintf(&b, "  %s / %s%s\n      %s\n", v.Key, v.Name, def, wrap(v.Description, 70, "      "))
 	}
 	b.WriteString(`
-# Fallback names
+# Fallback environment names
 
-  MEDIAGEN_PROXY_URL            SIMPLE_LLM_PROXY_URL, ELEVENLABS_PROXY_URL
-  MEDIAGEN_PROXY_KEY            SIMPLE_LLM_PROXY_KEY, ELEVENLABS_PROXY_KEY
   MEDIAGEN_OPENAI_API_KEY       OPENAI_API_KEY
   MEDIAGEN_OPENAI_BASE_URL      OPENAI_BASE_URL
   MEDIAGEN_ELEVENLABS_API_KEY   ELEVENLABS_API_KEY
+  MEDIAGEN_PROXY_URL            SIMPLE_LLM_PROXY_URL, ELEVENLABS_PROXY_URL
+  MEDIAGEN_PROXY_KEY            SIMPLE_LLM_PROXY_KEY, ELEVENLABS_PROXY_KEY
   MEDIAGEN_MUSIC_MODEL          ELEVENLABS_MUSIC_MODEL
   MEDIAGEN_SFX_MODEL            ELEVENLABS_SFX_MODEL
   MEDIAGEN_SPEECH_MODEL         ELEVENLABS_SPEECH_MODEL
@@ -183,43 +231,49 @@ const modesText = `# Modes
 mediagen can send requests two ways. The tools, arguments and outputs are the
 same; only where requests go and how models are named differ.
 
-# proxy (normal)
+# direct (the default)
 
-  Everything goes to simple-llm-proxy (MEDIAGEN_PROXY_URL) with one app key
-  (MEDIAGEN_PROXY_KEY, sent as "Authorization: Bearer"). The proxy holds the
-  OpenAI and ElevenLabs keys, enforces the key's allowed models and budget, and
-  records usage. "model" is a proxy alias (model_name), e.g.
-  openai/gpt-image-2.6-sunburst or elevenlabs/music_v2. Without "model", each
-  tool picks the first alias on the key that suits it (see ` + "`mediagen models`" + `).
-
-# direct
-
-  OpenAI tools go to MEDIAGEN_OPENAI_BASE_URL (https://api.openai.com) with
-  OPENAI_API_KEY as a Bearer token; ElevenLabs tools go to
-  MEDIAGEN_ELEVENLABS_BASE_URL (https://api.elevenlabs.io) with
-  ELEVENLABS_API_KEY in the xi-api-key header. "model" is the provider's id
+  OpenAI tools go to https://api.openai.com (openai.base_url) with your OpenAI
+  key as a Bearer token; ElevenLabs tools go to https://api.elevenlabs.io
+  (elevenlabs.base_url) with your ElevenLabs key in the xi-api-key header.
+  Keys come from [openai] api_key / [elevenlabs] api_key in the config file,
+  or OPENAI_API_KEY / ELEVENLABS_API_KEY. "model" is the provider's id
   (gpt-image-2.6-sunburst, eleven_text_to_sound_v3, music_v2); each tool has a
   default. mediagen sends ElevenLabs' model as model_id, as that API expects.
 
+# proxy
+
+  Everything goes to a simple-llm-proxy ([proxy] url / MEDIAGEN_PROXY_URL;
+  required, no default) with one app key ([proxy] key / MEDIAGEN_PROXY_KEY,
+  sent as "Authorization: Bearer"). The proxy holds the OpenAI and ElevenLabs
+  keys, enforces the key's allowed models and budget, and records usage.
+  "model" is a proxy alias (model_name), e.g. openai/gpt-image-2.6-sunburst or
+  elevenlabs/music_v2. Without "model", each tool picks the first alias on the
+  key that suits it (see ` + "`mediagen models`" + `).
+
 # Choosing
 
-  Proxy is the default. Direct mode is used only when you ask for it, with
-  --mode direct on any command or MEDIAGEN_MODE=direct, because its calls bill
-  your own OpenAI and ElevenLabs accounts. ` + "`mediagen config`" + ` prints the mode and the reason it was chosen.`
+  Direct is the default. Turn on proxy mode with mode = "proxy" in the config
+  file, MEDIAGEN_MODE=proxy, or --mode proxy on any command (the flag beats the
+  variable, which beats the file). ` + "`mediagen config`" + ` prints the mode and where it
+  was set.`
 
 const mcpText = `# MCP
 
 ` + "`mediagen mcp`" + ` serves every tool over the Model Context Protocol on stdin/stdout.
 Clients see each tool's full JSON Schema (every field, enum, range, default),
-and, when a proxy key is set, the model aliases the key may use.
+and, in proxy mode, the model aliases the key may use.
+
+The server reads the same config file as the CLI, so if
+~/.config/mediagen/config.toml holds your keys, the client needs no env block.
 
 # Claude Code
 
+  $ claude mcp add mediagen -- mediagen mcp            # settings from the config file
+
   $ claude mcp add mediagen \
-      -e MEDIAGEN_PROXY_URL=https://proxy.example.com \
-      -e MEDIAGEN_PROXY_KEY=sk-... \
-      -e MEDIAGEN_OUTPUT_DIR="$HOME/mediagen" \
-      -- mediagen mcp
+      -e OPENAI_API_KEY=sk-... -e ELEVENLABS_API_KEY=... \
+      -- mediagen mcp                                  # or pass them in the environment
 
 # Any client with a JSON config (Claude Desktop, Codex, Cursor, ...)
 
@@ -227,18 +281,15 @@ and, when a proxy key is set, the model aliases the key may use.
     "mcpServers": {
       "mediagen": {
         "command": "/absolute/path/to/mediagen",
-        "args": ["mcp"],
-        "env": {
-          "MEDIAGEN_PROXY_URL": "https://proxy.example.com",
-          "MEDIAGEN_PROXY_KEY": "sk-...",
-          "MEDIAGEN_OUTPUT_DIR": "/Users/you/mediagen"
-        }
+        "args": ["mcp"]
       }
     }
   }
 
 Use an absolute path for "command": GUI apps don't get your shell's PATH.
-For direct mode, put OPENAI_API_KEY / ELEVENLABS_API_KEY in "env" instead.
+Without a config file, add an "env" object with OPENAI_API_KEY and
+ELEVENLABS_API_KEY (direct), or MEDIAGEN_MODE=proxy, MEDIAGEN_PROXY_URL and
+MEDIAGEN_PROXY_KEY (proxy). Set MEDIAGEN_CONFIG there to use another file.
 
 # What a tool call returns
 
@@ -323,22 +374,24 @@ const modelsText = `# Models
 
 Each generation tool has a "model" argument. When it is omitted:
 
-  proxy mode:  1. $MEDIAGEN_<KIND>_MODEL (IMAGE, MUSIC, SFX, SPEECH)
+  direct mode: 1. $MEDIAGEN_<KIND>_MODEL (IMAGE, MUSIC, SFX, SPEECH),
+                  or [models] <kind> in the config file
+               2. the tool's default (gpt-image-2.6-sunburst, music_v2,
+                  eleven_text_to_sound_v3, eleven_multilingual_v2)
+  proxy mode:  1. $MEDIAGEN_<KIND>_MODEL or [models] <kind>
                2. the first alias the key may use that suits the tool:
                     image tools   names containing gpt-image, dall-e, chatgpt-image
                     music         names containing music
                     sound_effect  names containing sound or sfx
                     speech        ElevenLabs TTS ids (eleven_v3/v4, multilingual,
                                   flash, turbo) or names containing tts / narrat
-  direct mode: 1. $MEDIAGEN_<KIND>_MODEL
-               2. the tool's default (gpt-image-2.6-sunburst, music_v2,
-                  eleven_text_to_sound_v3, eleven_multilingual_v2)
 
   $ mediagen models            # every alias, which suit each tool, the defaults
   $ mediagen models --json
 
-If a tool finds no suitable alias, the error lists the aliases on the key; add
-a model to the proxy's model_list and the key's allowed_models, or pass one.`
+In proxy mode, if a tool finds no suitable alias, the error lists the aliases
+on the key; add a model to the proxy's model_list and the key's allowed_models,
+or pass one.`
 
 func errorsText() string {
 	var b strings.Builder

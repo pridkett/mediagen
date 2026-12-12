@@ -91,12 +91,25 @@ func Run(ctx context.Context, env *tool.Env, live map[string]bool, outDir string
 	cfg := env.Config
 	d.add(Check{Step: "settings", Status: "ok", Message: fmt.Sprintf("mode %s (%s)", cfg.Mode, cfg.ModeReason),
 		Details: map[string]any{"output_dir": cfg.OutputDir, "timeout": cfg.Timeout.String()}})
+	if f, err := config.LoadFile(); err == nil {
+		switch {
+		case !f.Exists:
+			d.add(Check{Step: "config file", Status: "ok", Message: f.Path + " not present; using environment variables and defaults",
+				Hints: []string{"`mediagen config init` writes a commented template there"}})
+		case f.HasSecrets() && f.Perm&0o077 != 0:
+			d.add(Check{Step: "config file", Status: "warn", Message: fmt.Sprintf("%s holds API keys but is readable by others (mode %04o)", f.Path, f.Perm),
+				Hints: []string{fmt.Sprintf("chmod 600 %s", f.Path)}})
+		default:
+			d.add(Check{Step: "config file", Status: "ok", Message: f.Path + " loaded"})
+		}
+	}
 
 	providers := []upstream.Provider{upstream.OpenAI, upstream.ElevenLabs}
 	if !env.Upstream.Direct() {
 		providers = []upstream.Provider{upstream.OpenAI} // one endpoint serves both
 	}
 	reachable := map[upstream.Provider]bool{}
+	missing := 0
 	for _, p := range providers {
 		ep := env.Upstream.Endpoint(p)
 		label := string(p)
@@ -107,8 +120,15 @@ func Run(ctx context.Context, env *tool.Env, live map[string]bool, outDir string
 		if _, err := env.Upstream.Key(p); err != nil {
 			e := errs.As(err)
 			if env.Upstream.Direct() && e.Kind == errs.Config && config.Raw(ep.KeyVar) == "" {
+				missing++
 				d.add(Check{Step: "key", Status: "warn", Message: fmt.Sprintf("%s: %s is not set, so %s tools are unavailable in direct mode", label, ep.KeyVar, p),
-					Hints: []string{fmt.Sprintf("export %s (or %s) to use %s directly", ep.KeyVar, strings.TrimPrefix(ep.KeyVar, "MEDIAGEN_"), p)}})
+					Hints: []string{fmt.Sprintf("put api_key under [%s] in %s, or export %s (or %s)", p, config.Path(), ep.KeyVar, strings.TrimPrefix(ep.KeyVar, "MEDIAGEN_"))}})
+				if missing == len(providers) {
+					d.add(Check{Step: "key", Status: "fail", Message: "no provider key is set, so no tool can run",
+						Details: map[string]any{"kind": errs.Config},
+						Hints: []string{"`mediagen config init` writes a config file; add an OpenAI and/or ElevenLabs api_key there",
+							"or use a simple-llm-proxy: mode = \"proxy\" with [proxy] url and key (`mediagen help modes`)"}})
+				}
 				continue
 			}
 			d.fromErr("key", err)

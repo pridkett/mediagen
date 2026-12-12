@@ -87,8 +87,9 @@ func (c *Client) checkURL(p Provider) error {
 	}
 	return errs.New(errs.Config, "MEDIAGEN_PROXY_URL is not set: mediagen doesn't know where your simple-llm-proxy is").
 		With("mode", fmt.Sprintf("%s (%s)", c.cfg.Mode, c.cfg.ModeReason)).
-		Hint("export MEDIAGEN_PROXY_URL=https://your-proxy.example.com (base URL only; SIMPLE_LLM_PROXY_URL and ELEVENLABS_PROXY_URL also work)").
-		Hint("or skip the proxy: --mode direct with OPENAI_API_KEY / ELEVENLABS_API_KEY (bills your own accounts)").
+		With("config file", config.Path()).
+		Hint("put url = \"https://your-proxy.example.com\" under [proxy] in the config file, or export MEDIAGEN_PROXY_URL (base URL only)").
+		Hint("or use direct mode (the default): remove mode = \"proxy\" / MEDIAGEN_MODE, or pass --mode direct, with OpenAI / ElevenLabs keys set").
 		Hint("`mediagen help config` lists every setting")
 }
 
@@ -129,12 +130,15 @@ func (c *Client) Key(p Provider) (string, error) {
 	e := errs.New(errs.Config, "no key for %s: %s is not set", c.Describe(p), ep.KeyVar).
 		With("mode", fmt.Sprintf("%s (%s)", c.cfg.Mode, c.cfg.ModeReason))
 	if ep.Mode == config.ModeProxy {
-		e.Hint("export MEDIAGEN_PROXY_KEY=<app key from simple-llm-proxy> (ELEVENLABS_PROXY_KEY and SIMPLE_LLM_PROXY_KEY also work)").
-			Hint("or skip the proxy: --mode direct with OPENAI_API_KEY (images) / ELEVENLABS_API_KEY (audio) set")
+		e.With("config file", config.Path()).
+			Hint("put key = \"...\" under [proxy] in the config file, or export MEDIAGEN_PROXY_KEY=<app key> (SIMPLE_LLM_PROXY_KEY and ELEVENLABS_PROXY_KEY also work)").
+			Hint("or use direct mode (the default) with OpenAI / ElevenLabs keys")
 	} else {
 		e.With("provider", string(p))
-		e.Hint("export %s=<key> (or the plain %s)", ep.KeyVar, strings.TrimPrefix(ep.KeyVar, "MEDIAGEN_")).
-			Hint("or go through simple-llm-proxy instead: --mode proxy with MEDIAGEN_PROXY_KEY set")
+		e.With("config file", config.Path())
+		e.Hint("put api_key = \"...\" under [%s] in the config file (`mediagen config init` creates it)", p).
+			Hint("or export %s=<key> (or the plain %s)", ep.KeyVar, strings.TrimPrefix(ep.KeyVar, "MEDIAGEN_")).
+			Hint("or go through a simple-llm-proxy instead: mode = \"proxy\" with [proxy] url and key set")
 	}
 	return "", e.Hint("`mediagen config` shows every setting and where it came from; `mediagen help config` documents them")
 }

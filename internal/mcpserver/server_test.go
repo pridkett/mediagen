@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -92,6 +93,8 @@ func setup(t *testing.T) (*mcp.ClientSession, *fakeProxy, string) {
 	srv := httptest.NewServer(fp)
 	t.Cleanup(srv.Close)
 	out := t.TempDir()
+	t.Setenv("MEDIAGEN_MODE", "proxy")
+	t.Setenv("MEDIAGEN_CONFIG", filepath.Join(t.TempDir(), "none.toml"))
 	t.Setenv("MEDIAGEN_PROXY_URL", srv.URL)
 	t.Setenv("MEDIAGEN_PROXY_KEY", "test-key")
 	t.Setenv("MEDIAGEN_OUTPUT_DIR", out)
