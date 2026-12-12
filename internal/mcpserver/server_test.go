@@ -137,7 +137,7 @@ func TestListToolsIsSelfDescribing(t *testing.T) {
 	for _, tl := range res.Tools {
 		names[tl.Name] = tl.InputSchema.(map[string]any)
 	}
-	for _, want := range []string{"image_generate", "image_edit", "music_compose", "sound_effect", "speech", "list_models"} {
+	for _, want := range []string{"image_generate", "image_edit", "music_compose", "sound_effect", "speech", "list_voices", "list_models"} {
 		if _, ok := names[want]; !ok {
 			t.Errorf("tool %s missing", want)
 		}

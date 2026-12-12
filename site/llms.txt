@@ -13,6 +13,7 @@ The MCP tool name comes first, then its CLI name.
 - music_compose (`music`): music from 3 s to 10 min, from a prompt or a section-by-section composition plan, ElevenLabs.
 - sound_effect (`sfx`): sound effects from 0.5 to 30 s, optionally loopable, ElevenLabs.
 - speech (`tts`): text to speech in an ElevenLabs voice; needs a voice_id.
+- list_voices (`voices`): search the ElevenLabs account's voices by name, gender, age, accent, language or use case to find a voice_id.
 - list_models (`models`): the models available and the default each tool uses.
 - check_connection (`check`): step-by-step test of settings, keys, connectivity and models; the same checks as `mediagen doctor`.
 

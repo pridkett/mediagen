@@ -349,6 +349,7 @@ objects work; anything else is a string. Dotted keys build nested objects:
 
   $ mediagen image "a red fox" --set n=2 --set size=1536x1024
   $ mediagen edit "add a hat" --set images='["fox.png"]'
+  $ mediagen voices narrator --set accent=british
   $ mediagen tts "Hello" --set voice_id=JBFqnCBsd6RMkjVDRZzb --set voice_settings.speed=1.1
 
 Arguments are validated against the tool's JSON Schema before anything is

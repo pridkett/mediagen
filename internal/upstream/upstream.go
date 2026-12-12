@@ -194,7 +194,12 @@ func (c *Client) PostJSON(ctx context.Context, p Provider, op, path string, quer
 
 // Get fetches a path.
 func (c *Client) Get(ctx context.Context, p Provider, op, path string) (*Response, error) {
-	return c.do(ctx, p, http.MethodGet, path, nil, nil, "", op)
+	return c.GetQuery(ctx, p, op, path, nil)
+}
+
+// GetQuery fetches a path with query parameters.
+func (c *Client) GetQuery(ctx context.Context, p Provider, op, path string, query url.Values) (*Response, error) {
+	return c.do(ctx, p, http.MethodGet, path, query, nil, "", op)
 }
 
 // FilePart is a file field in a multipart request.

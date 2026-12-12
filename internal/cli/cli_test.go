@@ -375,3 +375,78 @@ func TestKeyFile(t *testing.T) {
 		t.Errorf("missing key file: code %d\n%s", code, errOut)
 	}
 }
+
+func TestListVoices(t *testing.T) {
+	var path, auth string
+	var query map[string][]string
+	body, contentType := "", "application/json"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path, query = r.URL.Path, r.URL.Query()
+		auth = r.Header.Get("xi-api-key") + r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", contentType)
+		io.WriteString(w, body)
+	}))
+	defer srv.Close()
+	const page = `{"voices":[{"voice_id":"Voice123","name":"George","labels":{"accent":"british"},"samples":[{"sample_id":"s1"}]}],"has_more":true,"next_page_token":"tok","total_count":12}`
+	direct := func(t *testing.T) {
+		cleanEnv(t)
+		t.Setenv("ELEVENLABS_API_KEY", "el-key")
+		t.Setenv("MEDIAGEN_ELEVENLABS_BASE_URL", srv.URL+"/v1")
+	}
+	proxy := func(t *testing.T) {
+		cleanEnv(t)
+		t.Setenv("MEDIAGEN_MODE", "proxy")
+		t.Setenv("MEDIAGEN_PROXY_URL", srv.URL)
+		t.Setenv("MEDIAGEN_PROXY_KEY", "app-key")
+	}
+
+	t.Run("direct", func(t *testing.T) {
+		direct(t)
+		body = page
+		out, errOut, code := run(t, "voices", "narrator", "--set", "accent=british", "--set", `language=["en","fr"]`, "--set", "page_size=5", "--model", "narrator", "--json")
+		if code != 0 || path != "/v2/voices" || auth != "el-key" {
+			t.Fatalf("code %d path %q auth %q: %s", code, path, auth, errOut)
+		}
+		if query["search"][0] != "narrator" || query["accent"][0] != "british" || len(query["language"]) != 2 || query["page_size"][0] != "5" || query["model"] != nil {
+			t.Errorf("query %v", query)
+		}
+		for _, want := range []string{`"voice_id":"Voice123"`, `"accent":"british"`, `"next_page_token":"tok"`, "more voices match"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output lacks %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "sample") {
+			t.Errorf("samples not dropped:\n%s", out)
+		}
+	})
+	t.Run("proxy", func(t *testing.T) {
+		proxy(t)
+		body = page
+		if _, errOut, code := run(t, "voices"); code != 0 || auth != "Bearer app-key" || len(query) != 0 {
+			t.Errorf("code %d auth %q query %v: %s", code, auth, query, errOut)
+		}
+		t.Setenv("MEDIAGEN_SPEECH_MODEL", "narrator")
+		run(t, "voices")
+		if query["model"] == nil || query["model"][0] != "narrator" {
+			t.Errorf("the configured speech model was not sent: %v", query)
+		}
+		run(t, "voices", "--model", "other")
+		if query["model"] == nil || query["model"][0] != "other" {
+			t.Errorf("--model was not sent: %v", query)
+		}
+	})
+	t.Run("no match", func(t *testing.T) {
+		direct(t)
+		body = `{"voices":[],"has_more":false,"next_page_token":null,"total_count":0}`
+		if out, _, code := run(t, "voices", "zzz", "--json"); code != 0 || !strings.Contains(out, "no voices matched") {
+			t.Errorf("code %d: %s", code, out)
+		}
+	})
+	t.Run("old proxy", func(t *testing.T) {
+		proxy(t)
+		body, contentType = "<!doctype html>", "text/html"
+		if _, errOut, code := run(t, "voices"); code == 0 || !strings.Contains(errOut, "predates GET /v2/voices") {
+			t.Errorf("code %d: %s", code, errOut)
+		}
+	})
+}

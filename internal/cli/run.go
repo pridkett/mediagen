@@ -194,10 +194,10 @@ func mainFieldOr(t *tool.Tool) string {
 	return "prompt"
 }
 
-// mainField is the first of prompt/text the schema has.
+// mainField is the first of prompt/text/search the schema has.
 func mainField(t *tool.Tool) string {
 	props, _ := t.InputSchema(nil)["properties"].(map[string]any)
-	for _, f := range []string{"prompt", "text"} {
+	for _, f := range []string{"prompt", "text", "search"} {
 		if _, ok := props[f]; ok {
 			return f
 		}
