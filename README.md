@@ -10,11 +10,13 @@ speaks MCP) and you at the shell the same media generation tools:
 | `music_compose` | `music` | ElevenLabs music (`/v1/music`) |
 | `sound_effect` | `sfx` | ElevenLabs sound effects (`/v1/sound-generation`) |
 | `speech` | `tts` | ElevenLabs text to speech (`/v1/text-to-speech/{voice_id}`) |
-| `list_models` | `models` | the proxy's `GET /v1/models` |
+| `list_models` | `models` | models available to you, and each tool's default |
+| `check_connection` | `check` | the same step-by-step test as `mediagen doctor` |
 
-Calls normally go through [simple-llm-proxy](https://github.com/pridkett/simple-llm-proxy),
-so mediagen only holds a proxy app key and model names are proxy aliases.
-Direct mode calls OpenAI and ElevenLabs with their own keys instead.
+By default mediagen calls OpenAI and ElevenLabs directly with your own keys.
+Proxy mode sends everything through a
+[simple-llm-proxy](https://github.com/pridkett/simple-llm-proxy) instead, so
+mediagen holds only one app key and model names are proxy aliases.
 
 ## Install
 
@@ -30,7 +32,7 @@ mediagen documents itself; nothing here is needed to use it.
 mediagen                    # overview: tools, commands, topics, flags
 mediagen help sfx           # every field of a tool: type, allowed values, default, examples
 mediagen sfx --help         # the same
-mediagen help testing       # how to test the connection, through the proxy and directly
+mediagen help testing       # how to test the connection, directly and through a proxy
 mediagen help --json        # the whole manual as JSON (for agents)
 mediagen schema image       # the JSON Schema the MCP server advertises
 mediagen config             # every setting, its value and where it came from
@@ -46,54 +48,69 @@ each error kind has its own exit code (`mediagen help errors`).
 
 ## Configure
 
-Everything is an environment variable (`mediagen help config` lists them all).
-Any value can be a 1Password reference (`op://vault/item/field`), resolved with
-`op read` the first time it is needed.
-
-**Proxy mode (normal).** One app key; the proxy holds the provider keys.
+Settings live in `~/.config/mediagen/config.toml` (or `$XDG_CONFIG_HOME/mediagen/`,
+or wherever `MEDIAGEN_CONFIG` points). Environment variables override the file,
+and flags override both. `mediagen help config` documents every key.
 
 ```sh
-export MEDIAGEN_PROXY_KEY='op://Vault/Item/field'
-# MEDIAGEN_PROXY_URL defaults to https://proxy.example.com
+mediagen config init      # writes a commented template (0600)
+$EDITOR "$(mediagen config path)"
+mediagen config           # what's in effect, and where each value came from
 mediagen doctor --live sfx
 ```
 
-**Direct mode.** Call OpenAI and ElevenLabs with their own keys.
+**Direct mode (the default).** OpenAI for images, ElevenLabs for audio:
 
-```sh
-export OPENAI_API_KEY=...        # image tools
-export ELEVENLABS_API_KEY=...    # audio tools
-mediagen doctor --mode direct --live sfx
+```toml
+[openai]
+api_key = "sk-..."
+
+[elevenlabs]
+api_key = "..."
 ```
 
-Proxy mode is the default. Direct mode is only used when you ask for it
-(`--mode direct` or `MEDIAGEN_MODE=direct`), because it bills your own
-provider accounts.
-Other settings: `MEDIAGEN_OUTPUT_DIR` (default `~/mediagen`),
-`MEDIAGEN_{IMAGE,MUSIC,SFX,SPEECH}_MODEL`, `MEDIAGEN_TIMEOUT` (default `10m`).
+`OPENAI_API_KEY` and `ELEVENLABS_API_KEY` work too, without a file.
+
+**Proxy mode.** One app key; the proxy holds the provider keys:
+
+```toml
+mode = "proxy"
+
+[proxy]
+url = "https://proxy.example.com"   # required, no default
+key = "..."
+```
+
+or `--mode proxy` / `MEDIAGEN_MODE=proxy` with `MEDIAGEN_PROXY_URL` and
+`MEDIAGEN_PROXY_KEY`.
+
+Other settings: `output_dir` (default `~/mediagen`), `timeout` (default `10m`),
+and a default model per tool under `[models]`. mediagen reads plain values
+only; to keep keys in a secret manager, have it inject them as environment
+variables.
 
 ## Use it from an agent (MCP)
 
+The MCP server reads the same config file, so with your keys there:
+
 ```sh
-claude mcp add mediagen -e MEDIAGEN_PROXY_KEY=op://Vault/Item/field -- mediagen mcp
+claude mcp add mediagen -- mediagen mcp
 ```
 
-or in any MCP client config:
+or in any MCP client config (use an absolute path; GUI apps don't get your PATH):
 
 ```json
 {
   "mcpServers": {
     "mediagen": {
-      "command": "mediagen",
-      "args": ["mcp"],
-      "env": {
-        "MEDIAGEN_PROXY_KEY": "op://Vault/Item/field",
-        "MEDIAGEN_OUTPUT_DIR": "~/mediagen"
-      }
+      "command": "/usr/local/bin/mediagen",
+      "args": ["mcp"]
     }
   }
 }
 ```
+
+Without a config file, pass the settings in the client's `env` block instead.
 
 The tool schemas are the documentation: every field has a description, and
 enums, ranges and defaults match the upstream API. When the key is set, the

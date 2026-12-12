@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -42,6 +43,7 @@ func cleanEnv(t *testing.T) {
 		t.Setenv(k, "")
 	}
 	t.Setenv("MEDIAGEN_OUTPUT_DIR", t.TempDir())
+	t.Setenv("MEDIAGEN_CONFIG", filepath.Join(t.TempDir(), "none.toml"))
 }
 
 func TestEveryHelpWorks(t *testing.T) {
@@ -112,9 +114,31 @@ func TestValidationErrorIsVerboseAndJSON(t *testing.T) {
 
 func TestMissingKeyExplains(t *testing.T) {
 	cleanEnv(t)
+	t.Setenv("MEDIAGEN_MODE", "proxy")
+	t.Setenv("MEDIAGEN_PROXY_URL", "http://127.0.0.1:1")
 	_, errOut, code := run(t, "sfx", "boom")
-	if code != 4 || !strings.Contains(errOut, "MEDIAGEN_PROXY_KEY") || !strings.Contains(errOut, "op://") {
+	if code != 4 || !strings.Contains(errOut, "MEDIAGEN_PROXY_KEY") {
 		t.Errorf("code %d:\n%s", code, errOut)
+	}
+}
+
+func TestMissingProxyURLExplains(t *testing.T) {
+	cleanEnv(t)
+	t.Setenv("MEDIAGEN_MODE", "proxy")
+	t.Setenv("MEDIAGEN_PROXY_KEY", "k")
+	_, errOut, code := run(t, "sfx", "boom")
+	if code != 4 || !strings.Contains(errOut, "MEDIAGEN_PROXY_URL") {
+		t.Errorf("code %d:\n%s", code, errOut)
+	}
+}
+
+func TestNoPrivateDefaults(t *testing.T) {
+	cleanEnv(t)
+	out, _, _ := run(t, "help", "--json")
+	for _, bad := range []string{"op://", "1Password"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("help mentions %q", bad)
+		}
 	}
 }
 
@@ -170,6 +194,7 @@ func TestDoctorJSON(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
+	t.Setenv("MEDIAGEN_MODE", "proxy")
 	t.Setenv("MEDIAGEN_PROXY_URL", srv.URL)
 	t.Setenv("MEDIAGEN_PROXY_KEY", "good")
 	out, _, code := run(t, "doctor", "--json")
@@ -189,7 +214,7 @@ func TestDoctorJSON(t *testing.T) {
 
 func TestMissingPayloadFileIsNotAPrompt(t *testing.T) {
 	cleanEnv(t)
-	t.Setenv("MEDIAGEN_PROXY_KEY", "x")
+	t.Setenv("ELEVENLABS_API_KEY", "x")
 	t.Setenv("MEDIAGEN_SFX_MODEL", "elevenlabs/eleven_text_to_sound_v3")
 	_, errOut, code := run(t, "sfx", "coin.json")
 	if code != 8 || !strings.Contains(errOut, "does not exist") || !strings.Contains(errOut, "--set text=") {
@@ -202,11 +227,124 @@ func TestMissingPayloadFileIsNotAPrompt(t *testing.T) {
 	}
 }
 
-func TestDirectModeIsNeverAutomatic(t *testing.T) {
+func TestProxyModeIsNeverAutomatic(t *testing.T) {
 	cleanEnv(t)
-	t.Setenv("OPENAI_API_KEY", "sk")
+	t.Setenv("MEDIAGEN_PROXY_URL", "https://proxy.example.com")
+	t.Setenv("MEDIAGEN_PROXY_KEY", "k")
 	out, _, _ := run(t, "config", "--json")
+	if !strings.Contains(out, `"mode":"direct"`) {
+		t.Errorf("proxy settings alone must not switch to proxy: %s", out)
+	}
+}
+
+func TestDoctorFailsWithNoKeys(t *testing.T) {
+	cleanEnv(t)
+	out, _, code := run(t, "doctor", "--json")
+	if code != 4 || !strings.Contains(out, `"ok":false`) {
+		t.Errorf("doctor with no keys: code %d %s", code, out)
+	}
+}
+
+func writeConfig(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MEDIAGEN_CONFIG", path)
+	return path
+}
+
+func TestDirectIsDefault(t *testing.T) {
+	cleanEnv(t)
+	out, _, code := run(t, "config", "--json")
+	if code != 0 || !strings.Contains(out, `"mode":"direct"`) {
+		t.Errorf("code %d: %s", code, out)
+	}
+	_, errOut, code := run(t, "sfx", "boom")
+	if code != 4 || !strings.Contains(errOut, "MEDIAGEN_ELEVENLABS_API_KEY") {
+		t.Errorf("missing direct key: code %d:\n%s", code, errOut)
+	}
+}
+
+func TestConfigFile(t *testing.T) {
+	cleanEnv(t)
+	writeConfig(t, "mode = \"proxy\"\ntimeout = \"42s\"\n[proxy]\nurl = \"https://proxy.example.com/v1\"\nkey = \"abcdefghijklmnopqrstuvwxyz\"\n[models]\nsfx = \"my-sfx\"\n")
+	out, _, code := run(t, "config", "--json")
+	var v struct {
+		Mode       string `json:"mode"`
+		ModeReason string `json:"mode_reason"`
+		Timeout    string `json:"timeout"`
+		Variables  []struct{ Name, Value, Source string }
+		Routes     map[string]map[string]string
+	}
+	if code != 0 || json.Unmarshal([]byte(out), &v) != nil {
+		t.Fatalf("code %d: %s", code, out)
+	}
+	if v.Mode != "proxy" || v.ModeReason != "config file (mode)" || v.Timeout != "42s" {
+		t.Errorf("mode/timeout from file: %+v", v)
+	}
+	if !strings.HasPrefix(v.Routes["sound_effect"]["url"], "https://proxy.example.com/v1/") {
+		t.Errorf("route: %v", v.Routes["sound_effect"])
+	}
+	for _, e := range v.Variables {
+		if e.Name == "MEDIAGEN_PROXY_KEY" && (strings.Contains(e.Value, "ghijklmnop") || e.Source != "config file (proxy.key)") {
+			t.Errorf("key not masked or wrong source: %+v", e)
+		}
+	}
+	out, _, _ = run(t, "sfx", "boom", "--dry-run", "--json")
+	if !strings.Contains(out, "my-sfx") {
+		t.Errorf("model from file not used: %s", out)
+	}
+	// environment beats the file, the flag beats both
+	t.Setenv("MEDIAGEN_MODE", "direct")
+	out, _, _ = run(t, "config", "--json")
+	if !strings.Contains(out, `"mode":"direct"`) {
+		t.Errorf("env should override file: %s", out)
+	}
+	out, _, _ = run(t, "config", "--json", "--mode", "proxy")
 	if !strings.Contains(out, `"mode":"proxy"`) {
-		t.Errorf("provider key alone must not switch to direct: %s", out)
+		t.Errorf("flag should override env: %s", out)
+	}
+}
+
+func TestConfigFileErrors(t *testing.T) {
+	cleanEnv(t)
+	writeConfig(t, "[proxy]\nurll = \"x\"\n")
+	_, errOut, code := run(t, "config")
+	if code != 4 || !strings.Contains(errOut, "proxy.urll") || !strings.Contains(errOut, "proxy.url") {
+		t.Errorf("unknown key: code %d:\n%s", code, errOut)
+	}
+	writeConfig(t, "mode = \n")
+	_, errOut, code = run(t, "config")
+	if code != 4 || !strings.Contains(errOut, "TOML") {
+		t.Errorf("bad toml: code %d:\n%s", code, errOut)
+	}
+}
+
+func TestConfigInitAndPath(t *testing.T) {
+	cleanEnv(t)
+	path := filepath.Join(t.TempDir(), "sub", "config.toml")
+	t.Setenv("MEDIAGEN_CONFIG", path)
+	out, _, code := run(t, "config", "path")
+	if code != 0 || strings.TrimSpace(out) != path {
+		t.Errorf("path: %d %q", code, out)
+	}
+	if _, _, code = run(t, "config", "init", "--mode", "proxy"); code != 0 {
+		t.Fatalf("init: %d", code)
+	}
+	st, err := os.Stat(path)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("init file: %v %v", err, st)
+	}
+	out, _, _ = run(t, "config", "--json")
+	if !strings.Contains(out, `"mode":"proxy"`) {
+		t.Errorf("template mode not applied: %s", out)
+	}
+	if _, errOut, code := run(t, "config", "init"); code == 0 || !strings.Contains(errOut, "--force") {
+		t.Errorf("init should refuse to overwrite: %d %s", code, errOut)
+	}
+	if _, _, code := run(t, "config", "init", "--force"); code != 0 {
+		t.Errorf("init --force: %d", code)
 	}
 }

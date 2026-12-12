@@ -80,10 +80,26 @@ func (c *Client) Endpoint(p Provider) Endpoint {
 	return Endpoint{Provider: p, Mode: config.ModeDirect, BaseURL: c.cfg.OpenAIURL, KeyVar: "MEDIAGEN_OPENAI_API_KEY", AuthHeader: "Authorization"}
 }
 
+// checkURL fails when proxy mode is used without MEDIAGEN_PROXY_URL.
+func (c *Client) checkURL(p Provider) error {
+	if c.Endpoint(p).BaseURL != "" {
+		return nil
+	}
+	return errs.New(errs.Config, "MEDIAGEN_PROXY_URL is not set: mediagen doesn't know where your simple-llm-proxy is").
+		With("mode", fmt.Sprintf("%s (%s)", c.cfg.Mode, c.cfg.ModeReason)).
+		With("config file", config.Path()).
+		Hint("put url = \"https://your-proxy.example.com\" under [proxy] in the config file, or export MEDIAGEN_PROXY_URL (base URL only)").
+		Hint("or use direct mode (the default): remove mode = \"proxy\" / MEDIAGEN_MODE, or pass --mode direct, with OpenAI / ElevenLabs keys set").
+		Hint("`mediagen help config` lists every setting")
+}
+
 // Describe is a short human description of where a provider's calls go.
 func (c *Client) Describe(p Provider) string {
 	ep := c.Endpoint(p)
 	if ep.Mode == config.ModeProxy {
+		if ep.BaseURL == "" {
+			return "simple-llm-proxy (MEDIAGEN_PROXY_URL not set)"
+		}
 		return "simple-llm-proxy at " + ep.BaseURL
 	}
 	return string(p) + " directly at " + ep.BaseURL
@@ -101,7 +117,10 @@ type Response struct {
 // Key returns the key for a provider's endpoint, or a verbose config error.
 func (c *Client) Key(p Provider) (string, error) {
 	ep := c.Endpoint(p)
-	k, err := c.cfg.Secret(ep.KeyVar)
+	if err := c.checkURL(p); err != nil {
+		return "", err
+	}
+	k, err := config.Value(ep.KeyVar)
 	if err != nil {
 		return "", err
 	}
@@ -111,13 +130,15 @@ func (c *Client) Key(p Provider) (string, error) {
 	e := errs.New(errs.Config, "no key for %s: %s is not set", c.Describe(p), ep.KeyVar).
 		With("mode", fmt.Sprintf("%s (%s)", c.cfg.Mode, c.cfg.ModeReason))
 	if ep.Mode == config.ModeProxy {
-		e.Hint("export MEDIAGEN_PROXY_KEY=<app key from simple-llm-proxy> (ELEVENLABS_PROXY_KEY and SIMPLE_LLM_PROXY_KEY also work)").
-			Hint("or point it at 1Password: export MEDIAGEN_PROXY_KEY='op://Vault/Item/field' (resolved with `op read`)").
-			Hint("or skip the proxy: --mode direct with OPENAI_API_KEY (images) / ELEVENLABS_API_KEY (audio) set")
+		e.With("config file", config.Path()).
+			Hint("put key = \"...\" under [proxy] in the config file, or export MEDIAGEN_PROXY_KEY=<app key> (SIMPLE_LLM_PROXY_KEY and ELEVENLABS_PROXY_KEY also work)").
+			Hint("or use direct mode (the default) with OpenAI / ElevenLabs keys")
 	} else {
 		e.With("provider", string(p))
-		e.Hint("export %s=<key> (or the plain %s), or an op:// reference", ep.KeyVar, strings.TrimPrefix(ep.KeyVar, "MEDIAGEN_")).
-			Hint("or go through simple-llm-proxy instead: --mode proxy with MEDIAGEN_PROXY_KEY set")
+		e.With("config file", config.Path())
+		e.Hint("put api_key = \"...\" under [%s] in the config file (`mediagen config init` creates it)", p).
+			Hint("or export %s=<key> (or the plain %s)", ep.KeyVar, strings.TrimPrefix(ep.KeyVar, "MEDIAGEN_")).
+			Hint("or go through a simple-llm-proxy instead: mode = \"proxy\" with [proxy] url and key set")
 	}
 	return "", e.Hint("`mediagen config` shows every setting and where it came from; `mediagen help config` documents them")
 }
