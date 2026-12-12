@@ -348,3 +348,30 @@ func TestConfigInitAndPath(t *testing.T) {
 		t.Errorf("init --force: %d", code)
 	}
 }
+
+func TestKeyFile(t *testing.T) {
+	cleanEnv(t)
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "proxy.key")
+	if err := os.WriteFile(keyPath, []byte("from-file-key-1234567890\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeConfig(t, "mode = \"proxy\"\n[proxy]\nurl = \"https://proxy.example.com\"\nkey_file = \""+keyPath+"\"\n")
+	out, _, code := run(t, "config", "--json")
+	if code != 0 || !strings.Contains(out, "key file "+keyPath) || strings.Contains(out, "from-file-key-1234567890") {
+		t.Errorf("key_file: code %d %s", code, out)
+	}
+	// a key set directly in the environment wins over the key file
+	t.Setenv("MEDIAGEN_PROXY_KEY", "env-key")
+	out, _, _ = run(t, "config", "--json")
+	if !strings.Contains(out, `"source":"MEDIAGEN_PROXY_KEY"`) {
+		t.Errorf("env key should win: %s", out)
+	}
+	// a missing key file is a config error naming the file
+	t.Setenv("MEDIAGEN_PROXY_KEY", "")
+	t.Setenv("MEDIAGEN_PROXY_KEY_FILE", filepath.Join(dir, "nope.key"))
+	_, errOut, code := run(t, "sfx", "boom")
+	if code != 4 || !strings.Contains(errOut, "nope.key") {
+		t.Errorf("missing key file: code %d\n%s", code, errOut)
+	}
+}

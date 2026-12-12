@@ -47,6 +47,10 @@ api_key = "..."</code></pre>
 [proxy]
 url = "https://proxy.example.com"
 key = "..."</code></pre>
+    <p>To keep a key out of the config file, put it in a file of its own and point to it with <code>key_file</code> (or <code>api_key_file</code> for OpenAI and ElevenLabs):</p>
+    <pre><code>[proxy]
+url = "https://proxy.example.com"
+key_file = "~/.config/mediagen/proxy.key"</code></pre>
     <p>Environment variables override the file, and <code>OPENAI_API_KEY</code> and <code>ELEVENLABS_API_KEY</code> work without a file. <code>mediagen config</code> shows what is set and where it came from. <code>mediagen doctor</code> tests the connection.</p>
 
     <h2 id="mcp">Add it to your agent</h2>

@@ -177,15 +177,18 @@ mode = %q
 
 [openai]          # direct mode, image tools
 # api_key = "sk-..."
+# api_key_file = "~/.config/mediagen/openai.key"   # or keep the key in its own file
 # base_url = "https://api.openai.com"
 
 [elevenlabs]      # direct mode, audio tools
 # api_key = "..."
+# api_key_file = "~/.config/mediagen/elevenlabs.key"
 # base_url = "https://api.elevenlabs.io"
 
 [proxy]           # proxy mode
 # url = "https://proxy.example.com"
 # key = "..."
+# key_file = "~/.config/mediagen/proxy.key"
 
 [models]          # default model per tool; provider ids in direct mode, aliases in proxy mode
 # image = "gpt-image-2.6-sunburst"
