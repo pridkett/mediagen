@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An MCP server and CLI that lets agents generate images with OpenAI and audio with ElevenLabs.">
+  <title>mediagen</title>
+  <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <main>
+    <h1>mediagen</h1>
+    <p class="lead">Make it easy for any agent to generate images and sound.</p>
+    <p>mediagen is an MCP server and a command line tool. It uses OpenAI for images and ElevenLabs for music, sound effects and speech, and saves the results as files. The source is on <a href="https://github.com/pridkett/mediagen">GitHub</a>.</p>
+
+    <h2 id="why">Why you need it</h2>
+    <p>Most of the models agents run on, Claude included, can't create images or audio. They work in text. OpenAI and ElevenLabs have models that can, but each has its own API. mediagen wraps them as MCP tools. The agent asks for a picture or a sound and gets back the path to a file. For images it also gets a small preview, so it can check what it made.</p>
+
+    <h2 id="tools">What it can do</h2>
+    <ul>
+      <li><code>image_generate</code>: images from a prompt</li>
+      <li><code>image_edit</code>: edit an image, or make a new one from reference images</li>
+      <li><code>music_compose</code>: music, 3 seconds to 10 minutes</li>
+      <li><code>sound_effect</code>: sound effects up to 30 seconds</li>
+      <li><code>speech</code>: text to speech</li>
+      <li><code>list_models</code> and <code>check_connection</code>: see which models you can use, and test your setup</li>
+    </ul>
+    <p>Files go to <code>~/mediagen</code>. Each one has a JSON file next to it with the prompt and settings used. The same tools work from the shell, for example <code>mediagen sfx "coin pickup"</code>. Run <code>mediagen help</code> for the details.</p>
+
+    <h2 id="proxy">Proxy aware</h2>
+    <p>By default mediagen calls OpenAI and ElevenLabs directly with your API keys. It can also send everything through <a href="https://pridkett.github.io/simple-llm-proxy/">Simple LLM Proxy</a>. That's how I run it. The provider keys stay on the proxy, mediagen gets its own key, and the proxy logs what each request used and cost.</p>
+
+    <h2 id="config">Configuration</h2>
+    <p>Install it with Go 1.26 or later:</p>
+    <pre><code>go install github.com/pridkett/mediagen@latest</code></pre>
+    <p>Settings go in <code>~/.config/mediagen/config.toml</code>. If <code>XDG_CONFIG_HOME</code> is set, mediagen uses <code>$XDG_CONFIG_HOME/mediagen/config.toml</code>. To use a file somewhere else, set <code>MEDIAGEN_CONFIG</code> to its path. <code>mediagen config init</code> creates the file with comments, or you can download <a href="config.toml" download>this sample</a>. It holds API keys, so keep it private with <code>chmod 600</code>.</p>
+    <p>To call the providers directly:</p>
+    <pre><code>[openai]
+api_key = "sk-..."
+
+[elevenlabs]
+api_key = "..."</code></pre>
+    <p>You only need the key for the tools you use. To go through Simple LLM Proxy instead:</p>
+    <pre><code>mode = "proxy"
+
+[proxy]
+url = "https://proxy.example.com"
+key = "..."</code></pre>
+    <p>Environment variables override the file, and <code>OPENAI_API_KEY</code> and <code>ELEVENLABS_API_KEY</code> work without a file. <code>mediagen config</code> shows what is set and where it came from. <code>mediagen doctor</code> tests the connection.</p>
+
+    <h2 id="mcp">Add it to your agent</h2>
+    <p>The MCP server reads the same config file.</p>
+    <p>Claude Code:</p>
+    <pre><code>claude mcp add mediagen -- mediagen mcp</code></pre>
+    <p>Claude Desktop: add this to <code>claude_desktop_config.json</code>. It's in <code>~/Library/Application Support/Claude/</code> on macOS and <code>%APPDATA%\Claude\</code> on Windows. Use the full path to the binary.</p>
+    <pre><code>{
+  "mcpServers": {
+    "mediagen": {
+      "command": "/Users/you/go/bin/mediagen",
+      "args": ["mcp"]
+    }
+  }
+}</code></pre>
+    <p>Codex: add this to <code>~/.codex/config.toml</code>.</p>
+    <pre><code>[mcp_servers.mediagen]
+command = "mediagen"
+args = ["mcp"]</code></pre>
+  </main>
+  <footer>
+    <a href="https://github.com/pridkett/mediagen">GitHub</a> · <a href="llms.txt">llms.txt</a>
+  </footer>
+</body>
+</html>

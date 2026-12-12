@@ -1,5 +1,7 @@
 # mediagen
 
+Project page: <https://pridkett.github.io/mediagen/>
+
 One small Go binary that gives agents (Claude, Codex, ChatGPT, anything that
 speaks MCP) and you at the shell the same media generation tools:
 
