@@ -20,8 +20,8 @@ import (
 	"github.com/pridkett/mediagen/internal/config"
 	"github.com/pridkett/mediagen/internal/mcpserver"
 	_ "github.com/pridkett/mediagen/internal/providers/all"
-	"github.com/pridkett/mediagen/internal/proxy"
 	"github.com/pridkett/mediagen/internal/tool"
+	"github.com/pridkett/mediagen/internal/upstream"
 )
 
 func pngBytes(t *testing.T, w, h int) []byte {
@@ -102,7 +102,7 @@ func setup(t *testing.T) (*mcp.ClientSession, *fakeProxy, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := &tool.Env{Config: cfg, Proxy: proxy.New(cfg)}
+	env := &tool.Env{Config: cfg, Upstream: upstream.New(cfg)}
 	ctx := context.Background()
 	st, ct := mcp.NewInMemoryTransports()
 	if _, err := mcpserver.New(env, "test").Connect(ctx, st, nil); err != nil {
@@ -258,7 +258,7 @@ func TestListModels(t *testing.T) {
 	cs, _, _ := setup(t)
 	res := call(t, cs, "list_models", map[string]any{})
 	txt := res.Content[0].(*mcp.TextContent).Text
-	if res.IsError || !strings.Contains(txt, `"music_compose": "elevenlabs/music_v2_5"`) {
+	if res.IsError || !strings.Contains(txt, `"model": "elevenlabs/music_v2_5"`) {
 		t.Errorf("list_models: %s", txt)
 	}
 }

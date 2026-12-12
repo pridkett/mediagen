@@ -14,8 +14,9 @@ import (
 	"strings"
 
 	"github.com/pridkett/mediagen/internal/config"
-	"github.com/pridkett/mediagen/internal/proxy"
+	"github.com/pridkett/mediagen/internal/errs"
 	"github.com/pridkett/mediagen/internal/tool"
+	"github.com/pridkett/mediagen/internal/upstream"
 )
 
 //go:embed schemas/image_generate.json
@@ -25,8 +26,10 @@ var generateSchema []byte
 var editSchema []byte
 
 var imageModel = &tool.ModelSpec{
-	Env:  "MEDIAGEN_IMAGE_MODEL",
-	Hint: "Use an OpenAI image alias such as gpt-image-2.6-sunburst.",
+	Env:           "MEDIAGEN_IMAGE_MODEL",
+	Hint:          "Use an OpenAI image alias such as openai/gpt-image-2.6-sunburst.",
+	DirectDefault: "gpt-image-2.6-sunburst",
+	DirectChoices: []string{"gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-sunburst", "gpt-image-2", "gpt-image-1.5", "gpt-image-1-mini", "dall-e-3"},
 	Match: func(m string) bool {
 		m = strings.ToLower(m)
 		return strings.Contains(m, "gpt-image") || strings.Contains(m, "dall-e") || strings.Contains(m, "chatgpt-image")
@@ -38,12 +41,20 @@ func init() {
 		Name:  "image_generate",
 		Title: "Generate image (OpenAI)",
 		Description: "Generate one or more images from a text prompt with an OpenAI image model (gpt-image family) " +
-			"through simple-llm-proxy. Files are written to the output directory; the result gives each path, " +
+			"via simple-llm-proxy (or the provider directly). Files are written to the output directory; the result gives each path, " +
 			"a JSON sidecar with the request, usage metadata, and a small preview of each image. " +
 			"Tips: state the medium and style explicitly, put any text to render in quotes, use background " +
 			"\"transparent\" with png/webp for sprites and icons, and use size to set the aspect ratio.",
-		Aliases:     []string{"image", "img"},
-		Schema:      generateSchema,
+		Aliases:  []string{"image", "img"},
+		Provider: upstream.OpenAI,
+		Endpoint: "POST /v1/images/generations",
+		Schema:   generateSchema,
+		Output:   "One file per image (png by default) plus a .json sidecar; over MCP also a 512px JPEG preview of each image.",
+		Examples: []tool.Example{
+			{Title: "A quick, cheap draft", Args: `{"prompt":"16-colour pixel-art tavern sign reading \"The Prancing Pony\", dark wood, warm lantern light","quality":"low"}`},
+			{Title: "A transparent sprite", Args: `{"prompt":"a single glowing green potion bottle, pixel art, centered, no background","background":"transparent","output_format":"png","size":"1024x1024","output_subdir":"sprites","output_name":"potion"}`},
+			{Title: "Four widescreen variations", Args: `{"prompt":"rain-soaked cyberpunk alley, neon kanji signs, 90s anime cel style","size":"1536x1024","n":4,"quality":"medium"}`},
+		},
 		Model:       imageModel,
 		WritesFiles: true,
 		Run:         generate,
@@ -52,11 +63,19 @@ func init() {
 		Name:  "image_edit",
 		Title: "Edit image / generate from references (OpenAI)",
 		Description: "Edit an image, or make a new one guided by up to 16 reference images (character sheets, style " +
-			"references, products), with an OpenAI image model through simple-llm-proxy. Give local file paths. " +
+			"references, products), with an OpenAI image model via simple-llm-proxy (or the provider directly). Give local file paths. " +
 			"Use mask (transparent = repaint) for inpainting, or markup for hand-drawn guidance. Output is saved " +
 			"like image_generate.",
-		Aliases:     []string{"edit"},
-		Schema:      editSchema,
+		Aliases:  []string{"edit"},
+		Provider: upstream.OpenAI,
+		Endpoint: "POST /v1/images/edits (multipart)",
+		Schema:   editSchema,
+		Output:   "Same as image_generate.",
+		Examples: []tool.Example{
+			{Title: "Restyle one image", Args: `{"prompt":"same knight, now holding a lantern, night scene","images":["~/art/knight.png"]}`},
+			{Title: "Combine references", Args: `{"prompt":"the character from image 1 wearing the armour from image 2, full body, white background","images":["hero.png","armour-sheet.png"],"input_fidelity":"high"}`},
+			{Title: "Inpaint with a mask", Args: `{"prompt":"replace the sky with a stormy sunset","images":["street.png"],"mask":"street-sky-mask.png"}`},
+		},
 		Model:       imageModel,
 		WritesFiles: true,
 		Run:         edit,
@@ -72,7 +91,7 @@ func generate(ctx context.Context, env *tool.Env, args tool.Args) (*tool.Result,
 	if isDallE(args.String("model")) {
 		body["response_format"] = "b64_json"
 	}
-	resp, err := env.Proxy.PostJSON(ctx, "/v1/images/generations", nil, body)
+	resp, err := env.Upstream.PostJSON(ctx, upstream.OpenAI, "image_generate", "/v1/images/generations", nil, body)
 	if err != nil {
 		return nil, err
 	}
@@ -92,22 +111,22 @@ func edit(ctx context.Context, env *tool.Env, args tool.Args) (*tool.Result, err
 			fields[k] = string(b)
 		}
 	}
-	var files []proxy.FilePart
+	var files []upstream.FilePart
 	images, _ := args["images"].([]any)
 	field := "image"
 	if len(images) > 1 {
 		field = "image[]"
 	}
 	for _, p := range images {
-		files = append(files, proxy.FilePart{Field: field, Path: config.ExpandHome(p.(string))})
+		files = append(files, upstream.FilePart{Field: field, Path: config.ExpandHome(p.(string))})
 	}
 	if m := args.String("mask"); m != "" {
-		files = append(files, proxy.FilePart{Field: "mask", Path: config.ExpandHome(m)})
+		files = append(files, upstream.FilePart{Field: "mask", Path: config.ExpandHome(m)})
 	}
 	if m := args.String("markup"); m != "" {
-		files = append(files, proxy.FilePart{Field: "markup", Path: config.ExpandHome(m)})
+		files = append(files, upstream.FilePart{Field: "markup", Path: config.ExpandHome(m)})
 	}
-	resp, err := env.Proxy.PostMultipart(ctx, "/v1/images/edits", fields, files)
+	resp, err := env.Upstream.PostMultipart(ctx, upstream.OpenAI, "image_edit", "/v1/images/edits", fields, files)
 	if err != nil {
 		return nil, err
 	}
@@ -144,25 +163,31 @@ var formatMIME = map[string]string{
 	"png": "image/png", "webp": "image/webp", "jpeg": "image/jpeg", "gif": "image/gif", "svg": "image/svg+xml",
 }
 
-func saveImages(ctx context.Context, env *tool.Env, args tool.Args, request map[string]any, resp *proxy.Response) (*tool.Result, error) {
+func saveImages(ctx context.Context, env *tool.Env, args tool.Args, request map[string]any, resp *upstream.Response) (*tool.Result, error) {
 	var ir imagesResponse
 	if err := json.Unmarshal(resp.Body, &ir); err != nil {
-		return nil, fmt.Errorf("parsing image response: %w", err)
+		return nil, errs.Wrap(errs.Upstream, err, "the image response was not the JSON mediagen expected").
+			With("content_type", resp.ContentType).
+			With("body", truncate(string(resp.Body), 300)).
+			Hint("the endpoint may not be an OpenAI-compatible images API; check the base URL and model")
 	}
 	if len(ir.Data) == 0 {
-		return nil, fmt.Errorf("the image response had no images: %s", truncate(string(resp.Body), 300))
+		return nil, errs.New(errs.Upstream, "the image response contained no images").
+			With("body", truncate(string(resp.Body), 300)).
+			Hint("the request may have been filtered by moderation; rephrase the prompt or try moderation \"low\"")
 	}
 	format := ir.OutputFormat
 	if format == "" {
 		format = args.String("output_format")
 	}
 	meta := map[string]any{
-		"proxy_model": args.String("model"),
-		"model":       ir.Model,
-		"size":        ir.Size,
-		"quality":     ir.Quality,
-		"background":  ir.Background,
-		"format":      format,
+		"mode":       env.Upstream.Mode(),
+		"requested":  args.String("model"),
+		"model":      ir.Model,
+		"size":       ir.Size,
+		"quality":    ir.Quality,
+		"background": ir.Background,
+		"format":     format,
 	}
 	if len(ir.Usage) > 0 {
 		meta["usage"] = ir.Usage
@@ -180,10 +205,10 @@ func saveImages(ctx context.Context, env *tool.Env, args tool.Args, request map[
 		case d.URL != "":
 			data, err = download(ctx, d.URL)
 		default:
-			err = fmt.Errorf("image %d has neither b64_json nor url", i+1)
+			err = errs.New(errs.Upstream, "image %d in the response has neither b64_json nor url", i+1)
 		}
 		if err != nil {
-			return nil, err
+			return nil, errs.Wrap(errs.Upstream, err, "could not decode image %d from the response", i+1)
 		}
 		mime := formatMIME[format]
 		if mime == "" {
