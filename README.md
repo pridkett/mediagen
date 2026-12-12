@@ -12,6 +12,7 @@ speaks MCP) and you at the shell the same media generation tools:
 | `music_compose` | `music` | ElevenLabs music (`/v1/music`) |
 | `sound_effect` | `sfx` | ElevenLabs sound effects (`/v1/sound-generation`) |
 | `speech` | `tts` | ElevenLabs text to speech (`/v1/text-to-speech/{voice_id}`) |
+| `list_voices` | `voices` | search your ElevenLabs voices for a `voice_id` (`/v2/voices`) |
 | `list_models` | `models` | models available to you, and each tool's default |
 | `check_connection` | `check` | the same step-by-step test as `mediagen doctor` |
 
@@ -138,6 +139,7 @@ mediagen sfx '{"text":"coin pickup, retro 8-bit","duration_seconds":0.6}'
 mediagen music payload.json --json            # JSON result for scripts and agents
 cat plan.json | mediagen music - --set output_subdir=realms/score
 mediagen edit -p '{"prompt":"same knight, now holding a lantern","images":["knight.png"]}'
+mediagen voices narrator --set accent=british # find a voice_id
 mediagen tts "Welcome back, traveller." --set voice_id=JBFqnCBsd6RMkjVDRZzb
 mediagen models
 ```

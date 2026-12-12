@@ -129,7 +129,7 @@ func init() {
 		Name:  "speech",
 		Title: "Text to speech (ElevenLabs)",
 		Description: "Speak text in an ElevenLabs voice (directly, or through a simple-llm-proxy) (narration, NPC barks, announcer " +
-			"lines). Needs a voice_id. The file is written to the output directory; the result gives the path.",
+			"lines). Needs a voice_id; call list_voices to find one. The file is written to the output directory; the result gives the path.",
 		Aliases:  []string{"tts", "say"},
 		Provider: upstream.ElevenLabs,
 		Endpoint: "POST /v1/text-to-speech/{voice_id}",

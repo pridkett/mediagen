@@ -1,0 +1,77 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "search": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Text to match against name, description, labels and category. Start with one word, e.g. \"narrator\"; narrow with the filters below."
+    },
+    "gender": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Match the gender label, e.g. \"female\"."
+    },
+    "age": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Match the age label, e.g. \"young\", \"middle_aged\", \"old\"."
+    },
+    "accent": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Match the accent label, e.g. \"british\"."
+    },
+    "language": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "minItems": 1,
+      "maxItems": 20,
+      "description": "Match any of these language labels, e.g. [\"en\"]."
+    },
+    "use_cases": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "minItems": 1,
+      "maxItems": 20,
+      "description": "Match any of these use case labels. The labels on returned voices show the values in use."
+    },
+    "category": {
+      "type": "string",
+      "enum": ["premade", "cloned", "generated", "professional"],
+      "description": "How the voice was made."
+    },
+    "voice_type": {
+      "type": "string",
+      "enum": ["personal", "community", "default", "workspace", "non-default", "non-community", "saved"],
+      "description": "Where the voice comes from; community means copies from the Voice Library."
+    },
+    "sort": {
+      "type": "string",
+      "enum": ["created_at_unix", "name"],
+      "description": "Sort field."
+    },
+    "sort_direction": {
+      "type": "string",
+      "enum": ["asc", "desc"],
+      "description": "Sort order."
+    },
+    "page_size": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "default": 10,
+      "description": "Voices per page."
+    },
+    "next_page_token": {
+      "type": "string",
+      "minLength": 1,
+      "description": "next_page_token from the previous result, to get the next page with the same filters."
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Proxy mode only: the speech alias whose ElevenLabs account to search. Default: $MEDIAGEN_SPEECH_MODEL if set, else the account behind this key's speech aliases. Ignored in direct mode."
+    }
+  }
+}

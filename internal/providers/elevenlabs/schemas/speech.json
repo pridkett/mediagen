@@ -14,7 +14,7 @@
     "voice_id": {
       "type": "string",
       "minLength": 1,
-      "description": "ElevenLabs voice ID (from the ElevenLabs voice library or your account's voices, e.g. \"JBFqnCBsd6RMkjVDRZzb\")."
+      "description": "ElevenLabs voice ID. Call list_voices to find one in your account (e.g. \"JBFqnCBsd6RMkjVDRZzb\")."
     },
     "language_code": {
       "type": "string",
