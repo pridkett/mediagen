@@ -24,7 +24,7 @@ Every tool's input schema documents every field, enum and default of the upstrea
 Outputs are written to files on the machine running this server; results give the absolute path,
 a JSON sidecar recording the request, provider metadata, and (for images) a small preview you can look at.
 Call list_models to see the models available and which each tool uses by default. Use output_subdir and
-output_name to organise files. Errors explain the cause and how to fix it; read the "how to fix" lines.
+output_name to organise files. Errors explain the cause and how to fix it; read the "how to fix" lines. If calls fail with config, auth or network errors, call check_connection.
 The same tools exist as a CLI: run "mediagen help" for the full manual.`
 
 // New builds a server with every registered tool.

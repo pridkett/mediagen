@@ -46,7 +46,7 @@ type Var struct {
 
 // Vars lists every variable mediagen reads.
 var Vars = []Var{
-	{Name: "MEDIAGEN_MODE", Description: "proxy, direct, or auto (proxy when a proxy key is set, else direct when a provider key is set)", Default: "auto"},
+	{Name: "MEDIAGEN_MODE", Description: "proxy (through simple-llm-proxy) or direct (bills your own OpenAI/ElevenLabs accounts; only used when asked for explicitly)", Default: "proxy"},
 	{Name: "MEDIAGEN_PROXY_URL", Description: "Base URL of simple-llm-proxy (proxy mode)", Default: DefaultProxyURL},
 	{Name: "MEDIAGEN_PROXY_KEY", Description: "Proxy app key, sent as a Bearer token (proxy mode). May be an op:// reference", Secret: true},
 	{Name: "MEDIAGEN_OPENAI_API_KEY", Description: "OpenAI API key (direct mode). Falls back to OPENAI_API_KEY. May be op://", Secret: true},
@@ -140,25 +140,21 @@ func Load() (*Config, error) {
 	return c, nil
 }
 
-// SetMode applies "proxy", "direct", "auto" or "" (auto).
+// SetMode applies "proxy", "direct" or "" (proxy). Direct mode is never
+// picked automatically, because its calls bill the provider accounts directly.
 func (c *Config) SetMode(m string) error {
 	switch strings.ToLower(strings.TrimSpace(m)) {
-	case "proxy":
-		c.Mode, c.ModeReason = ModeProxy, "MEDIAGEN_MODE or --mode is proxy"
-	case "direct":
-		c.Mode, c.ModeReason = ModeDirect, "MEDIAGEN_MODE or --mode is direct"
-	case "", "auto":
-		switch {
-		case Raw("MEDIAGEN_PROXY_KEY") != "":
-			c.Mode, c.ModeReason = ModeProxy, "auto: a proxy key is set ("+Source("MEDIAGEN_PROXY_KEY")+")"
-		case Raw("MEDIAGEN_OPENAI_API_KEY") != "" || Raw("MEDIAGEN_ELEVENLABS_API_KEY") != "":
-			c.Mode, c.ModeReason = ModeDirect, "auto: no proxy key, but a provider key is set"
-		default:
-			c.Mode, c.ModeReason = ModeProxy, "auto: no keys set at all, so the normal case (proxy) is assumed"
+	case "", "proxy":
+		c.Mode, c.ModeReason = ModeProxy, "the default"
+		if m != "" {
+			c.ModeReason = "MEDIAGEN_MODE=proxy"
 		}
+	case "direct":
+		c.Mode, c.ModeReason = ModeDirect, "MEDIAGEN_MODE=direct"
 	default:
 		return errs.New(errs.Config, "unknown mode %q", m).
-			Hint("use --mode proxy|direct|auto, or set MEDIAGEN_MODE to one of those")
+			Hint("use --mode proxy or --mode direct, or set MEDIAGEN_MODE to one of those").
+			Hint("proxy is the default; direct calls OpenAI/ElevenLabs with your own keys and bills those accounts")
 	}
 	return nil
 }

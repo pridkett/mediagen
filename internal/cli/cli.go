@@ -62,7 +62,7 @@ func extractGlobals(args []string) ([]string, error) {
 			setColor(true)
 		case a == "--mode" || a == "-mode":
 			if i+1 >= len(args) {
-				return nil, usageErr("--mode needs a value: proxy, direct or auto")
+				return nil, usageErr("--mode needs a value: proxy or direct")
 			}
 			i++
 			g.mode = args[i]
@@ -122,9 +122,7 @@ func newEnv(outDir string) (*tool.Env, error) {
 		if err := cfg.SetMode(g.mode); err != nil {
 			return nil, err
 		}
-		if g.mode != "auto" {
-			cfg.ModeReason = "--mode " + g.mode
-		}
+		cfg.ModeReason = "--mode " + g.mode
 	}
 	if outDir != "" {
 		cfg.OutputDir = config.ExpandHome(outDir)

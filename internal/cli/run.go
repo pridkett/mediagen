@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -130,6 +131,12 @@ func loadPayload(t *tool.Tool, arg string, into map[string]any) error {
 		switch {
 		case err == nil:
 			data = b
+		case errors.Is(err, fs.ErrNotExist) && looksLikePath(arg):
+			// A missing file must not silently become a (billed) prompt.
+			return errs.New(errs.IO, "payload file %q does not exist", arg).
+				With("looked_in", cwdOr(".")).
+				Hint("check the file name and directory").
+				Hint("to use the text itself as the %s, say so: mediagen %s --set %s=%q", mainFieldOr(t), t.Name, mainFieldOr(t), arg)
 		case errors.Is(err, fs.ErrNotExist) && mainField(t) != "":
 			// not a file: treat it as the prompt/text
 			into[mainField(t)] = arg
@@ -158,6 +165,33 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "…"
+}
+
+// looksLikePath: one word with a slash or a file extension, e.g. coin.json,
+// ./plan, ~/x. Prompts almost always contain spaces.
+func looksLikePath(s string) bool {
+	if strings.ContainsAny(s, " \t\n") {
+		return false
+	}
+	if strings.ContainsAny(s, "/\\") || strings.HasPrefix(s, "~") {
+		return true
+	}
+	ext := filepath.Ext(s)
+	return len(ext) >= 2 && len(ext) <= 6 && ext != s
+}
+
+func cwdOr(def string) string {
+	if d, err := os.Getwd(); err == nil {
+		return d
+	}
+	return def
+}
+
+func mainFieldOr(t *tool.Tool) string {
+	if f := mainField(t); f != "" {
+		return f
+	}
+	return "prompt"
 }
 
 // mainField is the first of prompt/text the schema has.
