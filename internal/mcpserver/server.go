@@ -13,15 +13,19 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/pridkett/mediagen/internal/config"
+	"github.com/pridkett/mediagen/internal/errs"
 	"github.com/pridkett/mediagen/internal/tool"
 )
 
 // Instructions are sent to MCP clients when they connect.
-const Instructions = `mediagen generates images, music, sound effects and speech through simple-llm-proxy.
+const Instructions = `mediagen generates images, music, sound effects and speech, normally through simple-llm-proxy
+(or directly against OpenAI / ElevenLabs in direct mode).
 Every tool's input schema documents every field, enum and default of the upstream API.
 Outputs are written to files on the machine running this server; results give the absolute path,
 a JSON sidecar recording the request, provider metadata, and (for images) a small preview you can look at.
-Call list_models to see the model aliases available. Use output_subdir and output_name to organise files.`
+Call list_models to see the models available and which each tool uses by default. Use output_subdir and
+output_name to organise files. Errors explain the cause and how to fix it; read the "how to fix" lines. If calls fail with config, auth or network errors, call check_connection.
+The same tools exist as a CLI: run "mediagen help" for the full manual.`
 
 // New builds a server with every registered tool.
 func New(env *tool.Env, version string) *mcp.Server {
@@ -30,12 +34,12 @@ func New(env *tool.Env, version string) *mcp.Server {
 
 	// Best effort: put the live alias list into each model description.
 	var models []string
-	if config.Raw("MEDIAGEN_PROXY_KEY") != "" {
+	if !env.Upstream.Direct() && config.Raw("MEDIAGEN_PROXY_KEY") != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		m, err := env.Proxy.Models(ctx)
+		m, err := env.Upstream.Models(ctx)
 		cancel()
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "mediagen: could not list proxy models (schemas won't list aliases): %v\n", err)
+			fmt.Fprintf(os.Stderr, "mediagen: could not list proxy models, so tool schemas won't list aliases:\n%s", errs.As(err).Render(errs.Plain))
 		}
 		models = m
 	}
@@ -58,9 +62,14 @@ func New(env *tool.Env, version string) *mcp.Server {
 		}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			res, err := t.Call(ctx, env, req.Params.Arguments)
 			if err != nil {
-				r := &mcp.CallToolResult{}
-				r.SetError(err)
-				return r, nil
+				// The full explanation, with hints, is the tool result so the
+				// agent can act on it; the JSON form rides along as structured content.
+				e := errs.As(err)
+				return &mcp.CallToolResult{
+					IsError:           true,
+					Content:           []mcp.Content{&mcp.TextContent{Text: e.Render(errs.Plain)}},
+					StructuredContent: e.JSON(),
+				}, nil
 			}
 			return render(res), nil
 		})

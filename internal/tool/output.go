@@ -17,6 +17,8 @@ import (
 	_ "image/png"
 
 	"golang.org/x/image/draw"
+
+	"github.com/pridkett/mediagen/internal/errs"
 	_ "golang.org/x/image/webp"
 )
 
@@ -31,12 +33,13 @@ func (env *Env) Save(args Args, hint, ext string, index int, data []byte, mime s
 	if sub := args.String("output_subdir"); sub != "" {
 		clean := filepath.Clean(sub)
 		if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
-			return File{}, errors.New("output_subdir must stay inside the output directory")
+			return File{}, errs.New(errs.Validation, "output_subdir must stay inside the output directory").
+				With("output_subdir", sub).Hint("use a relative path such as \"realms/sfx\"")
 		}
 		dir = filepath.Join(dir, clean)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return File{}, err
+		return File{}, ioErr(err, "could not create the output directory", dir)
 	}
 	stem := args.String("output_name")
 	if stem == "" {
@@ -50,14 +53,14 @@ func (env *Env) Save(args Args, hint, ext string, index int, data []byte, mime s
 	}
 	path, f, err := createUnique(dir, stem, ext)
 	if err != nil {
-		return File{}, err
+		return File{}, ioErr(err, "could not create the output file", dir)
 	}
 	if _, err := f.Write(data); err != nil {
 		f.Close()
-		return File{}, err
+		return File{}, ioErr(err, "could not write the output file", path)
 	}
 	if err := f.Close(); err != nil {
-		return File{}, err
+		return File{}, ioErr(err, "could not write the output file", path)
 	}
 	out := File{Path: path, MIMEType: mime, Bytes: len(data)}
 	if sidecar != nil {
@@ -73,6 +76,13 @@ func (env *Env) Save(args Args, hint, ext string, index int, data []byte, mime s
 		out.Preview = Preview(data)
 	}
 	return out, nil
+}
+
+func ioErr(err error, msg, path string) *errs.Error {
+	return errs.Wrap(errs.IO, err, "%s", msg).
+		With("path", path).
+		Hint("the output directory comes from --out or MEDIAGEN_OUTPUT_DIR (now resolved to the path above)").
+		Hint("check it exists or can be created, is writable, and the disk is not full")
 }
 
 func createUnique(dir, stem, ext string) (string, *os.File, error) {

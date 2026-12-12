@@ -15,13 +15,20 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/pridkett/mediagen/internal/config"
-	"github.com/pridkett/mediagen/internal/proxy"
+	"github.com/pridkett/mediagen/internal/errs"
+	"github.com/pridkett/mediagen/internal/upstream"
 )
 
 // Env is what a tool gets to do its work.
 type Env struct {
-	Config *config.Config
-	Proxy  *proxy.Client
+	Config   *config.Config
+	Upstream *upstream.Client
+}
+
+// Example is a worked call shown in help.
+type Example struct {
+	Title string
+	Args  string // JSON object
 }
 
 // Tool is one callable operation.
@@ -34,34 +41,49 @@ type Tool struct {
 	Description string
 	// Aliases are extra CLI command names ("image", "sfx").
 	Aliases []string
+	// Provider is the upstream API family, or "" for local/info tools.
+	Provider upstream.Provider
+	// Endpoint is the upstream path, for docs ("/v1/images/generations").
+	Endpoint string
 	// Schema is the JSON Schema (draft 2020-12) of the arguments. It must be an
 	// object schema. Every field should have a description, and enums and
 	// defaults wherever the upstream API has them: this is the documentation.
 	Schema json.RawMessage
-	// Model, when set, adds a "model" argument resolved through the proxy's
-	// alias list. Leave nil for tools that take no model.
+	// Model, when set, adds a "model" argument.
 	Model *ModelSpec
 	// WritesFiles adds the output_name / output_subdir arguments.
 	WritesFiles bool
 	// ReadOnly marks tools that change nothing (MCP readOnlyHint).
 	ReadOnly bool
+	// Examples are shown by `mediagen help TOOL`.
+	Examples []Example
+	// Output describes what the tool returns, for help.
+	Output string
+	// Check runs extra validation after the schema passes (combinations the
+	// schema can't express without top-level oneOf).
+	Check func(args Args) error
 	// Run does the work. args has been validated against Schema.
 	Run func(ctx context.Context, env *Env, args Args) (*Result, error)
 
 	once     sync.Once
 	full     map[string]any
+	order    []string
 	resolved *jsonschema.Resolved
 	err      error
 }
 
 // ModelSpec says how the "model" argument defaults.
 type ModelSpec struct {
-	// Env is the variable that names the default alias.
+	// Env is the variable that names the default model.
 	Env string
-	// Match picks candidate aliases from GET /v1/models, best first.
+	// Match picks candidate aliases from the proxy's GET /v1/models, best first.
 	Match func(alias string) bool
-	// Hint describes what kind of alias to pass, for the schema.
+	// Hint describes what kind of alias to pass (proxy mode).
 	Hint string
+	// DirectDefault is the provider model id used in direct mode.
+	DirectDefault string
+	// DirectChoices lists known provider model ids, for docs.
+	DirectChoices []string
 }
 
 // Result is what a tool produced.
@@ -72,7 +94,7 @@ type Result struct {
 	Meta map[string]any `json:"meta,omitempty"`
 	// Data is structured output for tools that don't write files.
 	Data any `json:"data,omitempty"`
-	// Notes are human-readable remarks ("background was ignored because…").
+	// Notes are human-readable remarks.
 	Notes []string `json:"notes,omitempty"`
 }
 
@@ -119,7 +141,7 @@ func All() []*Tool {
 
 // Get finds a tool by name or alias (dashes and underscores are equivalent).
 func Get(name string) (*Tool, bool) {
-	name = strings.ReplaceAll(name, "-", "_")
+	name = strings.ReplaceAll(strings.ToLower(name), "-", "_")
 	mu.RLock()
 	defer mu.RUnlock()
 	if t, ok := registry[name]; ok {
@@ -135,26 +157,41 @@ func Get(name string) (*Tool, bool) {
 	return nil, false
 }
 
+// Names lists every tool name and alias, for suggestions.
+func Names() []string {
+	var out []string
+	for _, t := range All() {
+		out = append(out, t.Name)
+		out = append(out, t.Aliases...)
+	}
+	return out
+}
+
 // common argument schemas merged into tools.
 var (
 	modelProp = func(m *ModelSpec) map[string]any {
-		return map[string]any{
-			"type": "string",
-			"description": "Proxy model alias (simple-llm-proxy model_name) to use. " + m.Hint +
-				" If omitted: $" + m.Env + ", else the first matching alias this key may use. " +
-				"Call list_models to see every alias.",
+		d := "Model to use. Proxy mode (normal): a simple-llm-proxy alias (model_name). " + m.Hint +
+			" Direct mode: the provider's own model id"
+		if m.DirectDefault != "" {
+			d += " (default " + m.DirectDefault + ")"
 		}
+		if len(m.DirectChoices) > 0 {
+			d += ", e.g. " + strings.Join(m.DirectChoices, ", ")
+		}
+		d += ". If omitted: $" + m.Env + ", else (proxy) the first matching alias this key may use. " +
+			"Call list_models to see the aliases."
+		return map[string]any{"type": "string", "minLength": 1, "description": d}
 	}
 	outputProps = map[string]any{
 		"output_name": map[string]any{
 			"type":        "string",
 			"pattern":     `^[A-Za-z0-9._-]{1,80}$`,
-			"description": "File name stem for the output (no extension, no slashes). Default: a timestamp plus a slug of the prompt. Existing files are never overwritten; a numeric suffix is added.",
+			"description": "File name stem for the output (letters, digits, . _ -; no extension, no slashes). Default: a timestamp plus a slug of the prompt. Existing files are never overwritten; a numeric suffix is added.",
 		},
 		"output_subdir": map[string]any{
 			"type":        "string",
 			"pattern":     `^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`,
-			"description": "Subdirectory under the output directory ($MEDIAGEN_OUTPUT_DIR) to write into, e.g. \"realms/sfx\". Relative only; \"..\" is rejected.",
+			"description": "Subdirectory under the output directory ($MEDIAGEN_OUTPUT_DIR) to write into, e.g. \"realms/sfx\". Relative only; \"..\" is rejected. Created if missing.",
 		},
 	}
 )
@@ -171,6 +208,7 @@ func (t *Tool) schema() (map[string]any, error) {
 			t.err = fmt.Errorf("schema must be an object schema")
 			return
 		}
+		t.order = propertyOrder(t.Schema)
 		props, _ := s["properties"].(map[string]any)
 		if props == nil {
 			props = map[string]any{}
@@ -179,11 +217,13 @@ func (t *Tool) schema() (map[string]any, error) {
 		if t.Model != nil {
 			if _, ok := props["model"]; !ok {
 				props["model"] = modelProp(t.Model)
+				t.order = append(t.order, "model")
 			}
 		}
 		if t.WritesFiles {
-			for k, v := range outputProps {
-				props[k] = v
+			for _, k := range []string{"output_name", "output_subdir"} {
+				props[k] = outputProps[k]
+				t.order = append(t.order, k)
 			}
 		}
 		if _, ok := s["$schema"]; !ok {
@@ -201,23 +241,52 @@ func (t *Tool) schema() (map[string]any, error) {
 	return t.full, t.err
 }
 
+// PropertyOrder is the order fields appear in the schema file, then the
+// common fields. Help lists fields in this order.
+func (t *Tool) PropertyOrder() []string {
+	t.schema()
+	return t.order
+}
+
+// propertyOrder reads the top-level "properties" keys in file order.
+func propertyOrder(raw []byte) []string {
+	var top map[string]json.RawMessage
+	if json.Unmarshal(raw, &top) != nil {
+		return nil
+	}
+	return ObjectKeys(top["properties"])
+}
+
+// ObjectKeys returns a JSON object's keys in document order.
+func ObjectKeys(raw json.RawMessage) []string {
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil
+	}
+	var keys []string
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return keys
+		}
+		keys = append(keys, tok.(string))
+		var skip json.RawMessage
+		if dec.Decode(&skip) != nil {
+			return keys
+		}
+	}
+	return keys
+}
+
 // InputSchema returns the full JSON Schema. When models is non-empty, the
 // model argument's description lists the aliases that match this tool.
 func (t *Tool) InputSchema(models []string) map[string]any {
 	s, _ := t.schema()
-	if t.Model == nil || len(models) == 0 {
-		return s
-	}
-	var matching []string
-	for _, m := range models {
-		if t.Model.Match(m) {
-			matching = append(matching, m)
-		}
-	}
+	matching := t.MatchingModels(models)
 	if len(matching) == 0 {
 		return s
 	}
-	// shallow copy down to the model property so the cached schema is untouched
+	// copy down to the model property so the cached schema is untouched
 	cp := make(map[string]any, len(s))
 	for k, v := range s {
 		cp[k] = v
@@ -237,27 +306,57 @@ func (t *Tool) InputSchema(models []string) map[string]any {
 	return cp
 }
 
+// MatchingModels filters a proxy alias list to the ones that suit this tool.
+func (t *Tool) MatchingModels(models []string) []string {
+	if t.Model == nil || t.Model.Match == nil {
+		return nil
+	}
+	var out []string
+	for _, m := range models {
+		if t.Model.Match(m) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // Args are validated arguments.
 type Args map[string]any
 
-// Prepare parses and validates raw JSON arguments.
+// Prepare parses and validates raw JSON arguments. Errors explain every
+// problem found, with the field's documentation.
 func (t *Tool) Prepare(raw json.RawMessage) (Args, error) {
-	if _, err := t.schema(); err != nil {
-		return nil, err
+	s, err := t.schema()
+	if err != nil {
+		return nil, errs.Wrap(errs.Internal, err, "tool %s has a broken schema", t.Name)
 	}
 	args := Args{}
 	if len(raw) > 0 && string(raw) != "null" {
 		if err := json.Unmarshal(raw, &args); err != nil {
-			return nil, fmt.Errorf("arguments must be a JSON object: %w", err)
+			return nil, errs.Wrap(errs.Usage, err, "arguments for %s are not a JSON object", t.Name).
+				With("received", truncate(string(raw), 300)).
+				Hint("pass a JSON object such as {\"prompt\": \"...\"}; `mediagen help %s` shows every field", t.Name)
 		}
 	}
 	// Defaults in the schema document the upstream API's own defaults; they
-	// are not filled in here, so only what the caller set is sent upstream.
-	m := map[string]any(args)
-	if err := t.resolved.Validate(m); err != nil {
-		return nil, fmt.Errorf("invalid arguments for %s: %w (run `mediagen schema %s` to see every field)", t.Name, err, t.Name)
+	// are not filled in, so only what the caller set is sent upstream.
+	if probs := check(s, map[string]any(args), ""); len(probs) > 0 {
+		return nil, validationError(t, probs, args)
 	}
-	return Args(m), nil
+	if err := t.resolved.Validate(map[string]any(args)); err != nil {
+		return nil, errs.Wrap(errs.Validation, err, "invalid arguments for %s", t.Name).
+			Hint("`mediagen help %s` lists every field with its type, allowed values and default", t.Name)
+	}
+	if t.Check != nil {
+		if err := t.Check(args); err != nil {
+			e := errs.As(err)
+			if e.Kind == errs.Internal {
+				e.Kind = errs.Validation
+			}
+			return nil, e.Hint("`mediagen help %s` lists every field", t.Name)
+		}
+	}
+	return args, nil
 }
 
 // Call prepares and runs the tool.
@@ -267,35 +366,64 @@ func (t *Tool) Call(ctx context.Context, env *Env, raw json.RawMessage) (*Result
 		return nil, err
 	}
 	if t.Model != nil {
-		m, err := t.ResolveModel(ctx, env, args.String("model"))
+		m, _, err := t.ResolveModel(ctx, env, args.String("model"))
 		if err != nil {
 			return nil, err
 		}
 		args["model"] = m
 	}
-	return t.Run(ctx, env, args)
+	res, err := t.Run(ctx, env, args)
+	if err != nil {
+		e := errs.As(err)
+		return nil, e.With("tool", t.Name).With("model", args.String("model"))
+	}
+	return res, nil
 }
 
-// ResolveModel picks the model alias: explicit, then $ENV, then the first
-// matching alias from the proxy.
-func (t *Tool) ResolveModel(ctx context.Context, env *Env, explicit string) (string, error) {
+// ResolveModel picks the model and says why: explicit, then $ENV, then (proxy)
+// the first matching alias from the proxy or (direct) the provider default.
+func (t *Tool) ResolveModel(ctx context.Context, env *Env, explicit string) (model, why string, err error) {
+	direct := env.Upstream.Direct()
+	norm := func(m string) string {
+		if direct {
+			// accept proxy-style "openai/gpt-image-..." names in direct mode
+			if i := strings.Index(m, "/"); i >= 0 {
+				return m[i+1:]
+			}
+		}
+		return m
+	}
 	if explicit != "" {
-		return explicit, nil
+		return norm(explicit), "the \"model\" argument", nil
 	}
 	if v := config.Raw(t.Model.Env); v != "" {
-		return v, nil
+		return norm(v), "$" + config.Source(t.Model.Env), nil
 	}
-	models, err := env.Proxy.Models(ctx)
+	if direct {
+		if t.Model.DirectDefault != "" {
+			return t.Model.DirectDefault, "direct-mode default", nil
+		}
+		return "", "", errs.New(errs.Validation, "%s needs a model in direct mode", t.Name).
+			Hint("pass \"model\" or set $%s", t.Model.Env)
+	}
+	models, err := env.Upstream.Models(ctx)
 	if err != nil {
-		return "", fmt.Errorf("no model given, $%s is unset, and listing proxy models failed: %w", t.Model.Env, err)
+		e := errs.As(err)
+		if e.Kind != errs.Config {
+			e.Hint("or skip the model lookup: pass \"model\" or set $%s", t.Model.Env)
+		}
+		return "", "", e
 	}
 	for _, m := range models {
 		if t.Model.Match(m) {
-			return m, nil
+			return m, "first matching alias from the proxy", nil
 		}
 	}
-	return "", fmt.Errorf("no model given, $%s is unset, and none of this key's aliases (%s) look right for %s; pass \"model\"",
-		t.Model.Env, strings.Join(models, ", "), t.Name)
+	return "", "", errs.New(errs.Config, "no model alias for %s: this proxy key has none that looks right", t.Name).
+		With("aliases_on_key", strings.Join(models, ", ")).
+		With("looking_for", t.Model.Hint).
+		Hint("if one of the aliases above is right, pass it as \"model\" or set $%s", t.Model.Env).
+		Hint("otherwise add a suitable model to the proxy's model_list and to this app key's allowed_models")
 }
 
 // String returns a string argument or "".
@@ -304,7 +432,7 @@ func (a Args) String(k string) string {
 	return s
 }
 
-// Has reports whether k was given (or defaulted).
+// Has reports whether k was given.
 func (a Args) Has(k string) bool {
 	_, ok := a[k]
 	return ok
@@ -320,4 +448,11 @@ func (a Args) Without(keys ...string) map[string]any {
 		delete(out, k)
 	}
 	return out
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
 }

@@ -22,7 +22,7 @@ func init() {
 		WritesFiles: true,                   // adds output_name / output_subdir
 		Run: func(ctx context.Context, env *tool.Env, args tool.Args) (*tool.Result, error) {
 			// args are validated against the schema.
-			// env.Proxy posts to simple-llm-proxy; env.Save writes a file, a
+			// env.Upstream posts to the proxy (or the provider in direct mode); env.Save writes a file, a
 			// JSON sidecar and (for images) a preview.
 		},
 	})
