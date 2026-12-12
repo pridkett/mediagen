@@ -47,14 +47,14 @@ each error kind has its own exit code (`mediagen help errors`).
 ## Configure
 
 Everything is an environment variable (`mediagen help config` lists them all).
-Any value can be a 1Password reference (`op://vault/item/field`), resolved with
-`op read` the first time it is needed.
+mediagen reads plain values only. To keep keys in a secret manager, have it
+inject them, e.g. start mediagen under your secret manager's `run` command.
 
 **Proxy mode (normal).** One app key; the proxy holds the provider keys.
 
 ```sh
-export MEDIAGEN_PROXY_KEY='op://Vault/Item/field'
-# MEDIAGEN_PROXY_URL defaults to https://proxy.example.com
+export MEDIAGEN_PROXY_URL=https://proxy.example.com   # required, no default
+export MEDIAGEN_PROXY_KEY=sk-...                   # your proxy app key
 mediagen doctor --live sfx
 ```
 
@@ -75,7 +75,7 @@ Other settings: `MEDIAGEN_OUTPUT_DIR` (default `~/mediagen`),
 ## Use it from an agent (MCP)
 
 ```sh
-claude mcp add mediagen -e MEDIAGEN_PROXY_KEY=op://Vault/Item/field -- mediagen mcp
+claude mcp add mediagen -e MEDIAGEN_PROXY_URL=https://proxy.example.com -e MEDIAGEN_PROXY_KEY=sk-... -- mediagen mcp
 ```
 
 or in any MCP client config:
@@ -87,7 +87,8 @@ or in any MCP client config:
       "command": "mediagen",
       "args": ["mcp"],
       "env": {
-        "MEDIAGEN_PROXY_KEY": "op://Vault/Item/field",
+        "MEDIAGEN_PROXY_URL": "https://proxy.example.com",
+        "MEDIAGEN_PROXY_KEY": "sk-...",
         "MEDIAGEN_OUTPUT_DIR": "~/mediagen"
       }
     }

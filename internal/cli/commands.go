@@ -71,7 +71,7 @@ func init() {
 		{
 			Name: "doctor", Summary: "Test the configuration and the connection, step by step",
 			Usage: "mediagen doctor [--live TOOLS] [--mode MODE] [--json]",
-			Details: "Checks, in order: settings and where they came from; that each key resolves (including op:// lookups); " +
+			Details: "Checks, in order: settings and where they came from; that each needed key is set; " +
 				"that the server answers (proxy /health, or the provider APIs in direct mode); that the key is accepted " +
 				"(GET /v1/models); and which model every tool would use. With --live it also makes tiny real generations " +
 				"(these cost a little): sfx is a 0.5 s sound, image is one low-quality 1024px image, music is 3 s, speech " +
@@ -88,8 +88,8 @@ func init() {
 		{
 			Name: "config", Summary: "Show every setting, its value and where it came from",
 			Usage: "mediagen config [--json]",
-			Details: "Lists every environment variable mediagen reads, the value in effect (keys are masked; op:// references " +
-				"are shown as-is and not resolved), and its source: the variable name, a fallback name, or \"default\". " +
+			Details: "Lists every environment variable mediagen reads, the value in effect (keys are masked)" +
+				", and its source: the variable name, a fallback name, or \"default\". " +
 				"Also shows the mode and why it was chosen, and where each provider's requests will go.",
 			Examples: []string{"mediagen config", "mediagen config --json", "mediagen config --mode direct"},
 			SeeAlso:  []string{"help config", "doctor"},
@@ -142,7 +142,7 @@ func init() {
 				"and other MCP clients. Configuration comes from the environment, so pass keys in the client's env block. " +
 				"Logs and startup warnings go to stderr. See `mediagen help mcp` for client setup and how to test it by hand.",
 			Examples: []string{
-				"claude mcp add mediagen -e MEDIAGEN_PROXY_KEY='op://Vault/Item/field' -- mediagen mcp",
+				"claude mcp add mediagen -e MEDIAGEN_PROXY_URL=https://proxy.example.com -e MEDIAGEN_PROXY_KEY=sk-... -- mediagen mcp",
 				`printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | mediagen mcp`,
 			},
 			SeeAlso: []string{"help mcp", "doctor"},
@@ -312,8 +312,6 @@ func runConfig(ctx context.Context, args []string) error {
 			val, src = v.Default, "default"
 		case val == "":
 			src = "unset"
-		case v.Secret && strings.HasPrefix(val, "op://"):
-			src += " (1Password reference, resolved on use)"
 		case v.Secret:
 			val = mask(val)
 		}

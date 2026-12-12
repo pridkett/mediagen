@@ -112,9 +112,29 @@ func TestValidationErrorIsVerboseAndJSON(t *testing.T) {
 
 func TestMissingKeyExplains(t *testing.T) {
 	cleanEnv(t)
+	t.Setenv("MEDIAGEN_PROXY_URL", "http://127.0.0.1:1")
 	_, errOut, code := run(t, "sfx", "boom")
-	if code != 4 || !strings.Contains(errOut, "MEDIAGEN_PROXY_KEY") || !strings.Contains(errOut, "op://") {
+	if code != 4 || !strings.Contains(errOut, "MEDIAGEN_PROXY_KEY") {
 		t.Errorf("code %d:\n%s", code, errOut)
+	}
+}
+
+func TestMissingProxyURLExplains(t *testing.T) {
+	cleanEnv(t)
+	t.Setenv("MEDIAGEN_PROXY_KEY", "k")
+	_, errOut, code := run(t, "sfx", "boom")
+	if code != 4 || !strings.Contains(errOut, "MEDIAGEN_PROXY_URL") {
+		t.Errorf("code %d:\n%s", code, errOut)
+	}
+}
+
+func TestNoPrivateDefaults(t *testing.T) {
+	cleanEnv(t)
+	out, _, _ := run(t, "help", "--json")
+	for _, bad := range []string{"op://", "1Password"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("help mentions %q", bad)
+		}
 	}
 }
 

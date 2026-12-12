@@ -92,7 +92,8 @@ func overview() string {
 		w("%s\n", flagLine(f))
 	}
 	w("\n%s\n", bold("QUICK START"))
-	w("%s\n", styleText(`  $ export MEDIAGEN_PROXY_KEY='op://Vault/Item/field'
+	w("%s\n", styleText(`  $ export MEDIAGEN_PROXY_URL=https://proxy.example.com   # your simple-llm-proxy
+  $ export MEDIAGEN_PROXY_KEY=sk-...                   # its app key
   $ mediagen doctor                     # check settings, connection and models
   $ mediagen sfx "retro 8-bit coin pickup" --set duration_seconds=0.6
   $ mediagen image "pixel-art tavern sign" --set quality=low --json

@@ -36,7 +36,7 @@ func topicNames() []string {
 func init() {
 	topics = []topic{
 		{"testing", "How to test the connection: proxy (normal) and direct", testingText},
-		{"config", "Every environment variable, 1Password references, precedence", configText()},
+		{"config", "Every environment variable, fallback names, precedence", configText()},
 		{"modes", "Proxy mode vs direct mode: what changes", modesText},
 		{"mcp", "Using mediagen from Claude Code, Claude Desktop, Codex, ChatGPT", mcpText},
 		{"payloads", "How to pass arguments: files, stdin, inline JSON, -p, --set", payloadsText},
@@ -58,7 +58,7 @@ failed and how to fix it, and exits 0 only when everything passed:
 
 What doctor checks, in order:
   1. settings: mode, URLs, output directory (same as ` + "`mediagen config`" + `)
-  2. keys: each needed key is set, and op:// references resolve via ` + "`op read`" + `
+  2. keys: each needed key is set
   3. server: the proxy's /health (proxy) or each provider's API (direct) answers
   4. auth: GET /v1/models with the key succeeds (401/403 means a bad key)
   5. models: which model every tool would use, and why
@@ -66,8 +66,8 @@ What doctor checks, in order:
 
 # Through the proxy (the normal case)
 
-  $ export MEDIAGEN_PROXY_KEY='op://Vault/Item/field'
-  $ export MEDIAGEN_PROXY_URL=https://proxy.example.com   # the default
+  $ export MEDIAGEN_PROXY_URL=https://proxy.example.com   # required, no default
+  $ export MEDIAGEN_PROXY_KEY=sk-...                   # your proxy app key
   $ mediagen doctor --live sfx
   $ mediagen models                    # aliases this key may use, default per tool
   $ mediagen sfx "short retro coin pickup" --set duration_seconds=0.6
@@ -75,12 +75,12 @@ What doctor checks, in order:
 
 The same checks by hand with curl, if you want to rule mediagen out:
 
-  $ KEY=$(op read 'op://Vault/Item/field')
-  $ curl -sS https://proxy.example.com/health
-  $ curl -sS -H "Authorization: Bearer $KEY" https://proxy.example.com/v1/models
+  $ KEY=$MEDIAGEN_PROXY_KEY; URL=$MEDIAGEN_PROXY_URL
+  $ curl -sS "$URL/health"
+  $ curl -sS -H "Authorization: Bearer $KEY" "$URL/v1/models"
   $ curl -sS -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
       -d '{"model":"elevenlabs/eleven_text_to_sound_v3","text":"coin pickup","duration_seconds":1}' \
-      -o /tmp/coin.mp3 https://proxy.example.com/v1/sound-generation
+      -o /tmp/coin.mp3 "$URL/v1/sound-generation"
 
 In proxy mode "model" is the proxy alias (its model_name). A 404 model_not_found
 means the alias doesn't exist; a 403 means this app key isn't allowed to use it
@@ -88,8 +88,8 @@ means the alias doesn't exist; a 403 means this app key isn't allowed to use it
 
 # Directly against OpenAI and ElevenLabs (no proxy)
 
-  $ export OPENAI_API_KEY=sk-...          # or MEDIAGEN_OPENAI_API_KEY, or op://
-  $ export ELEVENLABS_API_KEY=...         # or MEDIAGEN_ELEVENLABS_API_KEY, or op://
+  $ export OPENAI_API_KEY=sk-...          # or MEDIAGEN_OPENAI_API_KEY
+  $ export ELEVENLABS_API_KEY=...         # or MEDIAGEN_ELEVENLABS_API_KEY
   $ mediagen doctor --mode direct --live sfx
   $ mediagen --mode direct image "a red fox" --set quality=low
 
@@ -130,8 +130,7 @@ be used, without sending anything:
 
 Errors name the failing step, the request, the server's message and what to do
 next (see ` + "`mediagen help errors`" + `). Common ones:
-  ! no key ... is not set        export the key, or an op:// reference
-  ! could not read ... 1Password unlock 1Password and approve the prompt, or ` + "`op signin`" + `
+  ! no key ... is not set        export the key (and MEDIAGEN_PROXY_URL in proxy mode)
   ! HTTP 401                     wrong or revoked key
   ! HTTP 403 / 404 model         alias not allowed / not found; see ` + "`mediagen models`" + `
   ! could not reach / timed out  URL, network or VPN; raise MEDIAGEN_TIMEOUT for music`
@@ -140,10 +139,11 @@ func configText() string {
 	var b strings.Builder
 	b.WriteString(`# Configuration
 
-Everything is an environment variable; there is no config file. Any value can
-be a 1Password secret reference (op://Vault/Item/field). mediagen resolves it
-with ` + "`op read`" + ` the first time it is needed, so commands that don't call the
-network (help, schema, config) never prompt 1Password.
+Everything is an environment variable; there is no config file and no
+built-in secret-manager integration. mediagen reads plain values only; if you
+keep keys in a secret manager, let it inject them into the environment (most
+have a ` + "`run -- command`" + ` mode). MEDIAGEN_PROXY_URL has no default and
+must be set for proxy mode.
 
 ` + "`mediagen config`" + ` shows the value in effect for each and where it came from.
 
@@ -170,16 +170,6 @@ network (help, schema, config) never prompt 1Password.
   MEDIAGEN_SPEECH_MODEL         ELEVENLABS_SPEECH_MODEL
 
 The MEDIAGEN_ name wins when both are set.
-
-# 1Password
-
-  $ export MEDIAGEN_PROXY_KEY='op://Vault/Item/field'
-
-Needs the 1Password CLI (` + "`brew install 1password-cli`" + `) and either the desktop
-app's CLI integration (Settings > Developer > Integrate with 1Password CLI,
-then approve the Touch ID prompt) or an ` + "`op signin`" + ` session. MCP servers run
-without a terminal, so the desktop-app integration is the one that works there.
-Set MEDIAGEN_OP_ACCOUNT if you have more than one 1Password account.
 
 # Base URLs
 
@@ -226,7 +216,8 @@ and, when a proxy key is set, the model aliases the key may use.
 # Claude Code
 
   $ claude mcp add mediagen \
-      -e MEDIAGEN_PROXY_KEY='op://Vault/Item/field' \
+      -e MEDIAGEN_PROXY_URL=https://proxy.example.com \
+      -e MEDIAGEN_PROXY_KEY=sk-... \
       -e MEDIAGEN_OUTPUT_DIR="$HOME/mediagen" \
       -- mediagen mcp
 
@@ -238,7 +229,8 @@ and, when a proxy key is set, the model aliases the key may use.
         "command": "/absolute/path/to/mediagen",
         "args": ["mcp"],
         "env": {
-          "MEDIAGEN_PROXY_KEY": "op://Vault/Item/field",
+          "MEDIAGEN_PROXY_URL": "https://proxy.example.com",
+          "MEDIAGEN_PROXY_KEY": "sk-...",
           "MEDIAGEN_OUTPUT_DIR": "/Users/you/mediagen"
         }
       }

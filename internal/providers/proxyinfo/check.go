@@ -12,7 +12,7 @@ func init() {
 		Name:  "check_connection",
 		Title: "Check the connection",
 		Description: "Diagnose the setup step by step, the same checks as `mediagen doctor`: mode and settings, " +
-			"each key (including 1Password op:// lookups), the proxy's /health, that the key is accepted (GET /v1/models), " +
+			"each key, the proxy's /health, that the key is accepted (GET /v1/models), " +
 			"and which model every tool would use. Free unless \"live\" is given. Call this first when a generation tool " +
 			"fails with a config, auth or network error; each failed check carries hints on how to fix it.",
 		Aliases: []string{"check"},

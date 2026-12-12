@@ -35,7 +35,7 @@ var ExitCodes = []struct {
 	{1, Internal, "unexpected internal error (a bug; please report it)"},
 	{2, Usage, "bad command line: unknown command or flag, unreadable payload"},
 	{3, Validation, "arguments do not match the tool's JSON Schema"},
-	{4, Config, "configuration problem: missing key, bad URL, 1Password lookup failed"},
+	{4, Config, "configuration problem: missing key or proxy URL, bad URL, bad mode"},
 	{5, Auth, "the proxy or provider rejected the credentials (HTTP 401/403)"},
 	{6, Upstream, "the proxy or provider returned an error (HTTP 4xx/5xx)"},
 	{7, Network, "could not connect: DNS, TLS, timeout, connection refused"},

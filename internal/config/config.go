@@ -1,27 +1,21 @@
 // Package config reads mediagen's settings from the environment.
 //
-// Every setting is an environment variable. Any value may be a 1Password
-// secret reference (op://vault/item/field); it is resolved once, on first
-// use, by running `op read`.
+// Every setting is an environment variable, read as a plain value. There is
+// no secret-manager integration and no default proxy URL.
 package config
 
 import (
-	"bytes"
-	"context"
-	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/pridkett/mediagen/internal/errs"
 )
 
-// Defaults for the base URLs.
+// Defaults for the providers' public API base URLs. The proxy has no default:
+// MEDIAGEN_PROXY_URL must be set to use proxy mode.
 const (
-	DefaultProxyURL      = "https://proxy.example.com"
 	DefaultOpenAIURL     = "https://api.openai.com"
 	DefaultElevenLabsURL = "https://api.elevenlabs.io"
 )
@@ -47,11 +41,11 @@ type Var struct {
 // Vars lists every variable mediagen reads.
 var Vars = []Var{
 	{Name: "MEDIAGEN_MODE", Description: "proxy (through simple-llm-proxy) or direct (bills your own OpenAI/ElevenLabs accounts; only used when asked for explicitly)", Default: "proxy"},
-	{Name: "MEDIAGEN_PROXY_URL", Description: "Base URL of simple-llm-proxy (proxy mode)", Default: DefaultProxyURL},
-	{Name: "MEDIAGEN_PROXY_KEY", Description: "Proxy app key, sent as a Bearer token (proxy mode). May be an op:// reference", Secret: true},
-	{Name: "MEDIAGEN_OPENAI_API_KEY", Description: "OpenAI API key (direct mode). Falls back to OPENAI_API_KEY. May be op://", Secret: true},
+	{Name: "MEDIAGEN_PROXY_URL", Description: "Base URL of your simple-llm-proxy, e.g. https://proxy.example.com (required in proxy mode; no default)"},
+	{Name: "MEDIAGEN_PROXY_KEY", Description: "Proxy app key, sent as a Bearer token (proxy mode)", Secret: true},
+	{Name: "MEDIAGEN_OPENAI_API_KEY", Description: "OpenAI API key (direct mode). Falls back to OPENAI_API_KEY", Secret: true},
 	{Name: "MEDIAGEN_OPENAI_BASE_URL", Description: "OpenAI API base URL (direct mode)", Default: DefaultOpenAIURL},
-	{Name: "MEDIAGEN_ELEVENLABS_API_KEY", Description: "ElevenLabs API key, sent as xi-api-key (direct mode). Falls back to ELEVENLABS_API_KEY. May be op://", Secret: true},
+	{Name: "MEDIAGEN_ELEVENLABS_API_KEY", Description: "ElevenLabs API key, sent as xi-api-key (direct mode). Falls back to ELEVENLABS_API_KEY", Secret: true},
 	{Name: "MEDIAGEN_ELEVENLABS_BASE_URL", Description: "ElevenLabs API base URL (direct mode)", Default: DefaultElevenLabsURL},
 	{Name: "MEDIAGEN_OUTPUT_DIR", Description: "Where generated files are written", Default: "~/mediagen"},
 	{Name: "MEDIAGEN_IMAGE_MODEL", Description: "Default model for image tools (proxy alias, or OpenAI model id in direct mode)"},
@@ -59,7 +53,6 @@ var Vars = []Var{
 	{Name: "MEDIAGEN_SFX_MODEL", Description: "Default model for sound_effect (proxy alias, or ElevenLabs model_id)"},
 	{Name: "MEDIAGEN_SPEECH_MODEL", Description: "Default model for speech (proxy alias, or ElevenLabs model_id)"},
 	{Name: "MEDIAGEN_TIMEOUT", Description: "Per-request timeout (Go duration)", Default: "10m"},
-	{Name: "MEDIAGEN_OP_ACCOUNT", Description: "1Password account passed to `op read --account`"},
 }
 
 // fallbacks lets existing setups (the Realms elevenlabs.py script) work unchanged.
@@ -74,9 +67,7 @@ var fallbacks = map[string][]string{
 	"MEDIAGEN_OPENAI_BASE_URL":    {"OPENAI_BASE_URL"},
 }
 
-// Config is the resolved configuration. Get secrets through Secret, which
-// resolves op:// references lazily so commands that never call the proxy
-// (schema, tools) never prompt 1Password.
+// Config is the resolved configuration.
 type Config struct {
 	Mode          Mode
 	ModeReason    string
@@ -85,29 +76,29 @@ type Config struct {
 	ElevenLabsURL string
 	OutputDir     string
 	Timeout       time.Duration
-
-	mu       sync.Mutex
-	resolved map[string]string
 }
 
 // Load reads the environment.
 func Load() (*Config, error) {
-	c := &Config{resolved: map[string]string{}}
+	c := &Config{}
 	for _, u := range []struct {
 		dst  *string
 		name string
 		def  string
 	}{
-		{&c.ProxyURL, "MEDIAGEN_PROXY_URL", DefaultProxyURL},
+		{&c.ProxyURL, "MEDIAGEN_PROXY_URL", ""},
 		{&c.OpenAIURL, "MEDIAGEN_OPENAI_BASE_URL", DefaultOpenAIURL},
 		{&c.ElevenLabsURL, "MEDIAGEN_ELEVENLABS_BASE_URL", DefaultElevenLabsURL},
 	} {
-		v, err := c.Secret(u.name)
+		v, err := Value(u.name)
 		if err != nil {
 			return nil, err
 		}
 		if v == "" {
 			v = u.def
+		}
+		if v == "" {
+			continue // the proxy URL: checked when proxy mode is used
 		}
 		v = strings.TrimRight(v, "/")
 		// accept a base that already ends in /v1
@@ -115,7 +106,7 @@ func Load() (*Config, error) {
 		if !strings.HasPrefix(v, "http://") && !strings.HasPrefix(v, "https://") {
 			return nil, errs.New(errs.Config, "%s is not an http(s) URL", u.name).
 				With("value", v).
-				Hint("set %s to a base URL such as %s (no path; /v1 is added by mediagen)", u.name, u.def)
+				Hint("set %s to a base URL such as https://host.example.com (no path; /v1 is added by mediagen)", u.name)
 		}
 		*u.dst = v
 	}
@@ -185,60 +176,10 @@ func Source(name string) string {
 	return ""
 }
 
-// Secret returns a variable's value, resolving an op:// reference.
-func (c *Config) Secret(name string) (string, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if v, ok := c.resolved[name]; ok {
-		return v, nil
-	}
-	v := Raw(name)
-	if strings.HasPrefix(v, "op://") {
-		r, err := opRead(v)
-		if err != nil {
-			e := errs.Wrap(errs.Config, err, "could not read %s from 1Password", name).
-				With("variable", Source(name)).
-				With("reference", v).
-				Hint("unlock the 1Password app; if a Touch ID / approval prompt appears, approve it").
-				Hint("check 1Password > Settings > Developer > \"Integrate with 1Password CLI\" is on, or run `op signin` in this shell").
-				Hint("test the reference on its own: op read %q", v).
-				Hint("or skip 1Password: export %s with the literal value", name)
-			if errors.Is(err, exec.ErrNotFound) {
-				e.Hints = append([]string{"install the 1Password CLI (`brew install 1password-cli`)"}, e.Hints...)
-			}
-			return "", e
-		}
-		v = r
-	}
-	c.resolved[name] = v
-	return v, nil
-}
-
-func opRead(ref string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	args := []string{"read", "--no-newline"}
-	if acct := Raw("MEDIAGEN_OP_ACCOUNT"); acct != "" {
-		args = append(args, "--account", acct)
-	}
-	args = append(args, ref)
-	cmd := exec.CommandContext(ctx, "op", args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
-			return "", err
-		}
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		if ctx.Err() != nil {
-			msg = "timed out after 2m waiting for 1Password: " + msg
-		}
-		return "", errors.New(msg)
-	}
-	return strings.TrimSpace(stdout.String()), nil
+// Value returns a variable's value. It never fails today; the error return
+// keeps call sites ready for validation.
+func Value(name string) (string, error) {
+	return Raw(name), nil
 }
 
 // ExpandHome turns a leading ~ into the user's home directory.

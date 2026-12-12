@@ -1,5 +1,5 @@
 // Package diag checks that mediagen can reach its upstream: settings, keys
-// (including 1Password lookups), server health, auth, the model each tool
+// server health, auth, the model each tool
 // would use, and optionally tiny live generations. The CLI's ` + "`doctor`" + ` and
 // the MCP tool check_connection both use it.
 package diag
@@ -108,18 +108,14 @@ func Run(ctx context.Context, env *tool.Env, live map[string]bool, outDir string
 			e := errs.As(err)
 			if env.Upstream.Direct() && e.Kind == errs.Config && config.Raw(ep.KeyVar) == "" {
 				d.add(Check{Step: "key", Status: "warn", Message: fmt.Sprintf("%s: %s is not set, so %s tools are unavailable in direct mode", label, ep.KeyVar, p),
-					Hints: []string{fmt.Sprintf("export %s (or %s), or an op:// reference, to use %s directly", ep.KeyVar, strings.TrimPrefix(ep.KeyVar, "MEDIAGEN_"), p)}})
+					Hints: []string{fmt.Sprintf("export %s (or %s) to use %s directly", ep.KeyVar, strings.TrimPrefix(ep.KeyVar, "MEDIAGEN_"), p)}})
 				continue
 			}
 			d.fromErr("key", err)
 			continue
 		}
 		src := config.Source(ep.KeyVar)
-		how := "set"
-		if strings.HasPrefix(config.Raw(ep.KeyVar), "op://") {
-			how = "resolved from 1Password"
-		}
-		d.add(Check{Step: "key", Status: "ok", Message: fmt.Sprintf("%s: %s %s", label, src, how)})
+		d.add(Check{Step: "key", Status: "ok", Message: fmt.Sprintf("%s: %s set", label, src)})
 
 		// 3. server reachable
 		if !env.Upstream.Direct() {
