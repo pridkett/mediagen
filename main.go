@@ -1,5 +1,6 @@
 // Command mediagen is an MCP server and CLI for generating images, music,
-// sound effects and speech through simple-llm-proxy.
+// sound effects and speech with OpenAI and ElevenLabs, directly or through
+// a simple-llm-proxy.
 package main
 
 import (

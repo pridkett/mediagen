@@ -1,0 +1,44 @@
+# mediagen
+
+> mediagen is an MCP server and command line tool, written in Go, that lets AI agents generate images (OpenAI image models), music, sound effects and speech (ElevenLabs). Results are written to files on the machine running it; each tool call returns the file paths, and image calls also return a small preview. By default it calls OpenAI and ElevenLabs directly with your own API keys; it can instead send every request through a self-hosted Simple LLM Proxy.
+
+The binary documents itself. Start with `mediagen help` (or `mediagen help --json` for the whole manual as JSON), `mediagen help TOOL` for a tool's fields, and `mediagen schema TOOL` for the JSON Schema the MCP server advertises. Every command accepts `--json`. Errors explain the cause and list fixes, and each error kind has its own exit code (`mediagen help errors`).
+
+## Tools
+
+The MCP tool name comes first, then its CLI name.
+
+- image_generate (`image`): images from a text prompt, OpenAI gpt-image models.
+- image_edit (`edit`): edit an image or make a new one from up to 16 reference images; supports masks.
+- music_compose (`music`): music from 3 s to 10 min, from a prompt or a section-by-section composition plan, ElevenLabs.
+- sound_effect (`sfx`): sound effects from 0.5 to 30 s, optionally loopable, ElevenLabs.
+- speech (`tts`): text to speech in an ElevenLabs voice; needs a voice_id.
+- list_models (`models`): the models available and the default each tool uses.
+- check_connection (`check`): step-by-step test of settings, keys, connectivity and models; the same checks as `mediagen doctor`.
+
+## Install
+
+- `go install github.com/pridkett/mediagen@latest` (Go 1.26 or later)
+
+## Configuration
+
+- Config file: `~/.config/mediagen/config.toml`, or `$XDG_CONFIG_HOME/mediagen/config.toml` when XDG_CONFIG_HOME is set, or the path in `MEDIAGEN_CONFIG`. `mediagen config init` writes a commented template; `mediagen config path` prints the path.
+- Precedence: command-line flags, then environment variables, then the config file, then defaults. `mediagen config` shows every setting, its value and its source.
+- Direct mode (default): `[openai] api_key` for image tools and `[elevenlabs] api_key` for audio tools, or the `OPENAI_API_KEY` / `ELEVENLABS_API_KEY` environment variables.
+- Proxy mode: `mode = "proxy"` with `[proxy] url` and `[proxy] key`, or `--mode proxy` with `MEDIAGEN_PROXY_URL` and `MEDIAGEN_PROXY_KEY`. There is no default proxy URL. Model names are then proxy aliases.
+- Other keys: `output_dir` (default `~/mediagen`), `timeout` (default `10m`), and `[models] image|music|sfx|speech` for per-tool default models.
+- [Sample config.toml](https://pridkett.github.io/mediagen/config.toml)
+
+## MCP setup
+
+- Claude Code: `claude mcp add mediagen -- mediagen mcp`
+- Claude Desktop and other JSON-configured clients: `{"mcpServers": {"mediagen": {"command": "/absolute/path/to/mediagen", "args": ["mcp"]}}}`
+- Codex: in `~/.codex/config.toml`, a `[mcp_servers.mediagen]` table with `command = "mediagen"` and `args = ["mcp"]`.
+- The server reads the same config file as the CLI. Without one, pass the settings as environment variables in the client's MCP config.
+
+## Links
+
+- [Project page](https://pridkett.github.io/mediagen/)
+- [Source and README](https://github.com/pridkett/mediagen)
+- [Adding a provider](https://github.com/pridkett/mediagen/blob/main/docs/PROVIDERS.md)
+- [Simple LLM Proxy](https://pridkett.github.io/simple-llm-proxy/): the self-hosted gateway used in proxy mode.

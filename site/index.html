@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="mediagen is an MCP server and CLI that lets AI agents make images, music, sound effects and speech with OpenAI and ElevenLabs.">
+  <meta name="theme-color" content="#f6faf8">
+  <title>mediagen · Images and sound for your agent</title>
+  <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt">
+  <link rel="stylesheet" href="assets/site.css">
+  <script src="assets/copy.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap navigation">
+    <a class="brand" href="./">mediagen</a>
+    <nav aria-label="Main navigation">
+      <a href="#why">Why</a>
+      <a href="#tools">Tools</a>
+      <a href="#start">Setup</a>
+      <a href="#mcp">MCP</a>
+      <a href="https://github.com/pridkett/mediagen">GitHub</a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="hero wrap">
+      <p class="label">MCP server and command line tool</p>
+      <h1>Images and sound<br><em>for your agent.</em></h1>
+      <p class="intro">mediagen gives an AI agent tools to make pictures, music, sound effects and speech. It calls OpenAI's image models and ElevenLabs' audio models and saves what they make as files. It is one Go binary: run it as an MCP server, or use the same tools from the shell.</p>
+      <div class="actions">
+        <a class="button primary" href="#start">Set it up</a>
+        <a class="button" href="https://github.com/pridkett/mediagen">Source on GitHub</a>
+      </div>
+    </section>
+
+    <section class="wrap why" id="why">
+      <div>
+        <h2>Why it exists.</h2>
+        <p>Claude can look at an image, but it can't draw one, and it can't make a sound at all. Most chat models are the same: they read and write text. The models that make pictures and audio are separate services, each with its own API, keys and file formats.</p>
+        <p>mediagen puts those services behind a few tools that any MCP client can call. The agent describes what it wants, mediagen calls the right API, writes the file to disk and returns the path. For images it also returns a small preview, so the agent can see what it made and try again if it's wrong.</p>
+      </div>
+      <article>
+        <h3>An agent can learn it alone</h3>
+        <p>Every tool has a JSON Schema listing each field, its allowed values and its default. <code>mediagen help</code> covers every command, and errors say what failed and how to fix it.</p>
+      </article>
+      <article>
+        <h3>Files you can trace</h3>
+        <p>Output goes to <code>~/mediagen</code>. Each file gets a JSON sidecar with the prompt, model and settings, so you can tell later how something was made.</p>
+      </article>
+    </section>
+
+    <section class="band" id="tools">
+      <div class="wrap band-grid">
+        <div>
+          <h2>The tools.</h2>
+          <p>The MCP server and the CLI share the same tools and take the same JSON arguments. On the command line each one also has a short name.</p>
+          <a class="text-link" href="https://github.com/pridkett/mediagen#readme">Read the README</a>
+        </div>
+        <figure class="table">
+          <figcaption>Tool, CLI name, and what it calls</figcaption>
+          <ul>
+            <li><code>image_generate</code><span><strong>image</strong><small>OpenAI image models</small></span></li>
+            <li><code>image_edit</code><span><strong>edit</strong><small>OpenAI, with up to 16 reference images</small></span></li>
+            <li><code>music_compose</code><span><strong>music</strong><small>ElevenLabs music, 3 s to 10 min</small></span></li>
+            <li><code>sound_effect</code><span><strong>sfx</strong><small>ElevenLabs sound effects</small></span></li>
+            <li><code>speech</code><span><strong>tts</strong><small>ElevenLabs text to speech</small></span></li>
+            <li><code>list_models</code><span><strong>models</strong><small>What you can use, and the defaults</small></span></li>
+            <li><code>check_connection</code><span><strong>check</strong><small>Tests keys and connections step by step</small></span></li>
+          </ul>
+        </figure>
+      </div>
+    </section>
+
+    <section class="wrap modes" id="modes">
+      <div class="section-heading">
+        <h2>Direct, or through a proxy.</h2>
+        <p>mediagen can call the providers itself, or send everything through a gateway you run.</p>
+      </div>
+      <div class="cols">
+        <article>
+          <h3>Direct (the default)</h3>
+          <p>mediagen calls OpenAI and ElevenLabs with your own API keys. Image tools need an OpenAI key and audio tools need an ElevenLabs key. You can set just one if you only want those tools.</p>
+        </article>
+        <article>
+          <h3>Through Simple LLM Proxy</h3>
+          <p>This is how mediagen's author runs it. <a href="https://pridkett.github.io/simple-llm-proxy/">Simple LLM Proxy</a> is a small self-hosted gateway. The OpenAI and ElevenLabs keys stay on the proxy, mediagen gets its own restricted app key, and every request shows up in the proxy's usage and cost logs. Models are named by proxy alias, so the model behind an alias can change without touching mediagen.</p>
+          <a class="text-link" href="https://github.com/pridkett/simple-llm-proxy">Simple LLM Proxy on GitHub</a>
+        </article>
+      </div>
+    </section>
+
+    <section class="start" id="start">
+      <div class="wrap start-grid">
+        <div>
+          <p class="label">Setup</p>
+          <h2>Install and configure.</h2>
+          <p>Build with Go 1.26 or later.</p>
+          <p>Settings live in <code>~/.config/mediagen/config.toml</code>. If <code>XDG_CONFIG_HOME</code> is set, mediagen looks in <code>$XDG_CONFIG_HOME/mediagen/config.toml</code> instead, and <code>MEDIAGEN_CONFIG</code> points it at any other file.</p>
+          <p><code>mediagen config init</code> writes a commented template to that path. You can also <a href="config.toml" download>download the sample config</a>. The file holds API keys, so keep it readable only by you (<code>chmod 600</code>).</p>
+          <p>Environment variables override the file. <code>OPENAI_API_KEY</code> and <code>ELEVENLABS_API_KEY</code> work without any config file. <code>mediagen config</code> shows each setting and where it came from.</p>
+        </div>
+        <div class="steps">
+          <div class="code-box">
+            <div class="code-head"><span>Install and create the config</span><button type="button" data-copy hidden>Copy</button></div>
+            <pre tabindex="0"><code>go install github.com/pridkett/mediagen@latest
+mediagen config init
+$EDITOR ~/.config/mediagen/config.toml</code></pre>
+            <p class="copy-status" role="status"></p>
+          </div>
+          <div class="code-box">
+            <div class="code-head"><span>config.toml, direct mode</span><button type="button" data-copy hidden>Copy</button></div>
+            <pre tabindex="0"><code>mode = "direct"
+
+[openai]
+api_key = "sk-..."
+
+[elevenlabs]
+api_key = "..."</code></pre>
+            <p class="copy-status" role="status"></p>
+          </div>
+          <div class="code-box">
+            <div class="code-head"><span>config.toml, through Simple LLM Proxy</span><button type="button" data-copy hidden>Copy</button></div>
+            <pre tabindex="0"><code>mode = "proxy"
+
+[proxy]
+url = "https://proxy.example.com"
+key = "your-proxy-app-key"</code></pre>
+            <p class="copy-status" role="status"></p>
+          </div>
+          <div class="code-box">
+            <div class="code-head"><span>Check it, then make something</span><button type="button" data-copy hidden>Copy</button></div>
+            <pre tabindex="0"><code>mediagen doctor --live sfx
+mediagen sfx "retro 8-bit coin pickup" --set duration_seconds=0.6
+mediagen image "pixel-art tavern sign" --set quality=low</code></pre>
+            <p class="copy-status" role="status"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap mcp" id="mcp">
+      <div class="section-heading">
+        <h2>Add it to your agent.</h2>
+        <p>The MCP server reads the same config file, so once your keys are in it, the client only needs to start <code>mediagen mcp</code>.</p>
+      </div>
+      <div class="cols three">
+        <article>
+          <h3>Claude Code</h3>
+          <div class="code-box light">
+            <div class="code-head"><span>Terminal</span><button type="button" data-copy hidden>Copy</button></div>
+            <pre tabindex="0"><code>claude mcp add mediagen -- mediagen mcp</code></pre>
+            <p class="copy-status" role="status"></p>
+          </div>
+        </article>
+        <article>
+          <h3>Claude Desktop</h3>
+          <p>Add this to <code>claude_desktop_config.json</code>, under <code>~/Library/Application Support/Claude/</code> on macOS or <code>%APPDATA%\Claude\</code> on Windows. Use the full path: desktop apps don't see your shell's <code>PATH</code>.</p>
+          <div class="code-box light">
+            <div class="code-head"><span>claude_desktop_config.json</span><button type="button" data-copy hidden>Copy</button></div>
+            <pre tabindex="0"><code>{
+  "mcpServers": {
+    "mediagen": {
+      "command": "/Users/you/go/bin/mediagen",
+      "args": ["mcp"]
+    }
+  }
+}</code></pre>
+            <p class="copy-status" role="status"></p>
+          </div>
+        </article>
+        <article>
+          <h3>Codex</h3>
+          <p>Add this to <code>~/.codex/config.toml</code>.</p>
+          <div class="code-box light">
+            <div class="code-head"><span>~/.codex/config.toml</span><button type="button" data-copy hidden>Copy</button></div>
+            <pre tabindex="0"><code>[mcp_servers.mediagen]
+command = "mediagen"
+args = ["mcp"]</code></pre>
+            <p class="copy-status" role="status"></p>
+          </div>
+        </article>
+      </div>
+      <p class="note">Without a config file, pass the same settings as environment variables in the client's MCP config. Then ask for something: <q>Make a short retro coin pickup sound and save it as coin.</q> If a call fails, the agent can run <code>check_connection</code> to find out why.</p>
+    </section>
+  </main>
+  <footer class="wrap footer">
+    <span>mediagen</span>
+    <div class="footer-links">
+      <a href="llms.txt">llms.txt</a>
+      <a href="https://pridkett.github.io/simple-llm-proxy/">Simple LLM Proxy</a>
+      <a href="https://github.com/pridkett/mediagen">Source on GitHub</a>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,30 @@
+# mediagen settings. Environment variables override anything here, and
+# command-line flags override both. `mediagen config` shows what's in effect and
+# where each value came from; `mediagen help config` explains every key.
+#
+# This file can hold API keys: keep it private (mediagen creates it as 0600).
+
+# direct: call OpenAI and ElevenLabs with your own keys (the default).
+# proxy:  send everything through a simple-llm-proxy with one app key.
+mode = "direct"
+
+# output_dir = "~/mediagen"
+# timeout = "10m"
+
+[openai]          # direct mode, image tools
+# api_key = "sk-..."
+# base_url = "https://api.openai.com"
+
+[elevenlabs]      # direct mode, audio tools
+# api_key = "..."
+# base_url = "https://api.elevenlabs.io"
+
+[proxy]           # proxy mode
+# url = "https://proxy.example.com"
+# key = "..."
+
+[models]          # default model per tool; provider ids in direct mode, aliases in proxy mode
+# image = "gpt-image-2.6-sunburst"
+# music = "music_v2"
+# sfx = "eleven_text_to_sound_v3"
+# speech = "eleven_multilingual_v2"

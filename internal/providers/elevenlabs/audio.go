@@ -1,5 +1,5 @@
 // Package elevenlabs adds ElevenLabs music, sound effects and speech, called
-// via simple-llm-proxy (or the provider directly). The proxy takes ElevenLabs' own paths and bodies,
+// (directly, or through a simple-llm-proxy). The proxy takes ElevenLabs' own paths and bodies,
 // with a proxy alias in "model" instead of "model_id".
 package elevenlabs
 
@@ -61,8 +61,8 @@ func init() {
 	tool.Register(&tool.Tool{
 		Name:  "sound_effect",
 		Title: "Generate sound effect (ElevenLabs)",
-		Description: "Generate a sound effect (0.5-30 s) from a text description with ElevenLabs through " +
-			"simple-llm-proxy. Good for UI blips, foley, impacts, creatures and loopable ambiences (loop: true). " +
+		Description: "Generate a sound effect (0.5-30 s) from a text description with ElevenLabs " +
+			"(directly, or through a simple-llm-proxy). Good for UI blips, foley, impacts, creatures and loopable ambiences (loop: true). " +
 			"The audio file is written to the output directory with a JSON sidecar; the result gives the path.",
 		Aliases:  []string{"sfx"},
 		Provider: upstream.ElevenLabs,
@@ -83,7 +83,7 @@ func init() {
 	tool.Register(&tool.Tool{
 		Name:  "music_compose",
 		Title: "Compose music (ElevenLabs)",
-		Description: "Compose music (3 s to 10 min) with ElevenLabs via simple-llm-proxy (or the provider directly), from a prompt or from " +
+		Description: "Compose music (3 s to 10 min) with ElevenLabs (directly, or through a simple-llm-proxy), from a prompt or from " +
 			"a section-by-section composition_plan (music_v2+). Use force_instrumental for game/background music. " +
 			"Long pieces can take a few minutes. The file is written to the output directory; the result gives the " +
 			"path and song_id.",
@@ -128,7 +128,7 @@ func init() {
 	tool.Register(&tool.Tool{
 		Name:  "speech",
 		Title: "Text to speech (ElevenLabs)",
-		Description: "Speak text in an ElevenLabs voice via simple-llm-proxy (or the provider directly) (narration, NPC barks, announcer " +
+		Description: "Speak text in an ElevenLabs voice (directly, or through a simple-llm-proxy) (narration, NPC barks, announcer " +
 			"lines). Needs a voice_id. The file is written to the output directory; the result gives the path.",
 		Aliases:  []string{"tts", "say"},
 		Provider: upstream.ElevenLabs,

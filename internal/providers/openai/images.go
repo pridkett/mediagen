@@ -41,7 +41,7 @@ func init() {
 		Name:  "image_generate",
 		Title: "Generate image (OpenAI)",
 		Description: "Generate one or more images from a text prompt with an OpenAI image model (gpt-image family) " +
-			"via simple-llm-proxy (or the provider directly). Files are written to the output directory; the result gives each path, " +
+			"(directly, or through a simple-llm-proxy). Files are written to the output directory; the result gives each path, " +
 			"a JSON sidecar with the request, usage metadata, and a small preview of each image. " +
 			"Tips: state the medium and style explicitly, put any text to render in quotes, use background " +
 			"\"transparent\" with png/webp for sprites and icons, and use size to set the aspect ratio.",
@@ -63,7 +63,7 @@ func init() {
 		Name:  "image_edit",
 		Title: "Edit image / generate from references (OpenAI)",
 		Description: "Edit an image, or make a new one guided by up to 16 reference images (character sheets, style " +
-			"references, products), with an OpenAI image model via simple-llm-proxy (or the provider directly). Give local file paths. " +
+			"references, products), with an OpenAI image model (directly, or through a simple-llm-proxy). Give local file paths. " +
 			"Use mask (transparent = repaint) for inpainting, or markup for hand-drawn guidance. Output is saved " +
 			"like image_generate.",
 		Aliases:  []string{"edit"},
