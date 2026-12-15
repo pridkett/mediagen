@@ -28,7 +28,10 @@ var libCommand = &command{
 		"  tag ID [+]TAG... -TAG...  add tags (bare or +tag), remove them (-tag)\n" +
 		"  set ID KEY=VALUE...       title, status, rating, notes, kind, source, group\n" +
 		"  add FILE [flags]          bring in a file mediagen didn't make\n" +
-		"  tags                      every tag in use, with counts\n\n" +
+		"  tags                      every tag in use, with counts\n" +
+		"  import MANIFEST           link a game's manifest.json clips to the library\n" +
+		"  export ID... --to DIR     copy items into a game folder (Opus/WebP) and its manifest\n" +
+		"  pack MANIFEST --release R zip the raw takes behind a manifest for a release\n\n" +
 		"Search words must all appear in the prompt, title, tags, notes or path. `scan` also lists media files " +
 		"without a sidecar and exact duplicates. `add` copies a file from outside the library into it and writes " +
 		"its sidecar. " +
@@ -41,7 +44,7 @@ var libCommand = &command{
 		{"--kind", "KIND", "search, add: image, music, sfx, speech or other."},
 		{"--tag", "TAG", "search: must have this tag (repeatable). add: give it this tag (repeatable)."},
 		{"--status", "STATUS", "search: candidate, keep, reject, replaced or any."},
-		{"--game", "NAME", "search: used by this game."},
+		{"--game", "NAME", "search: used by this game. import, export: the game name to record."},
 		{"--unused", "", "search: used by no game yet."},
 		{"--tool", "TOOL", "search: made by this tool (sound_effect, music_compose, image_generate, ...)."},
 		{"--model", "TEXT", "search: model contains this text. add: the model that made it."},
@@ -54,6 +57,14 @@ var libCommand = &command{
 		{"--prompt / --title / --source / --notes", "TEXT", "add: details written to the new sidecar."},
 		{"--subdir", "DIR", "add: folder under the root to copy into (default imported)."},
 		{"--move", "", "add: move the file instead of copying it."},
+		{"--to", "DIR", "export: the game folder (must exist); its manifest.json is created or updated."},
+		{"--pool", "NAME", "export: also add the files to this pool in the manifest."},
+		{"--name", "STEM", "export: file name for a single item (default: from its title or original name)."},
+		{"--format", "auto|keep", "export: auto encodes audio to Opus and images to WebP with ffmpeg; keep copies."},
+		{"--release", "NAME", "pack: release (and zip) name, e.g. exultimate-ambience-r2."},
+		{"--repo", "OWNER/NAME", "pack: repo holding the release (default library.release.repo)."},
+		{"--out", "DIR", "pack: where to write the zip (default releases/ in the library)."},
+		{"--dry-run", "", "import, export: report what would happen, change nothing."},
 	},
 	Examples: []string{
 		"mediagen lib search door creak --kind sfx --max-seconds 3",
@@ -63,6 +74,9 @@ var libCommand = &command{
 		"mediagen lib set a896 status=keep rating=4 title=\"Song thrush\"",
 		"mediagen lib add ~/Downloads/keeper.png --source chatgpt --prompt \"weathered lighthouse keeper\" --tag character",
 		"mediagen lib scan --json",
+		"mediagen lib import ~/Documents/workspace/exultimate/assets/ambience/manifest.json",
+		"mediagen lib export 5a67 --to ~/Documents/workspace/realms/assets/sfx --pool door",
+		"mediagen lib pack ~/Documents/workspace/realms/assets/sfx/manifest.json --release realms-sfx-r1",
 	},
 	SeeAlso: []string{"help library", "help library_search", "config"},
 	Run:     runLib,
@@ -93,9 +107,18 @@ func runLib(ctx context.Context, args []string) error {
 	notes := fs.String("notes", "", "")
 	subdir := fs.String("subdir", "", "")
 	move := fs.Bool("move", false, "")
+	to := fs.String("to", "", "")
+	pool := fs.String("pool", "", "")
+	name := fs.String("name", "", "")
+	format := fs.String("format", "", "")
+	release := fs.String("release", "", "")
+	repo := fs.String("repo", "", "")
+	outDir := fs.String("out", "", "")
+	dry := fs.Bool("dry-run", false, "")
 	withValue := map[string]bool{}
 	for _, n := range []string{"root", "kind", "tag", "status", "game", "tool", "model", "group", "min-seconds", "max-seconds",
-		"min-rating", "sort", "limit", "offset", "prompt", "title", "source", "notes", "subdir"} {
+		"min-rating", "sort", "limit", "offset", "prompt", "title", "source", "notes", "subdir",
+		"to", "pool", "name", "format", "release", "repo", "out"} {
 		withValue[n] = true
 	}
 	// "-tag" removes a tag in `lib tag`; keep those away from the flag parser.
@@ -284,6 +307,111 @@ func runLib(ctx context.Context, args []string) error {
 		printItem(item)
 		return nil
 
+	case "import":
+		if len(rest) != 1 {
+			return usageErr("lib import takes one manifest.json, got %d", len(rest)).
+				Hint("mediagen lib import ~/Documents/workspace/exultimate/assets/ambience/manifest.json")
+		}
+		p := map[string]any{"manifest": rest[0]}
+		if *game != "" {
+			p["game"] = *game
+		}
+		if *dry {
+			p["dry_run"] = true
+		}
+		res, err := call("library_import_manifest", p)
+		if err != nil {
+			return err
+		}
+		if g.json {
+			return printJSON(res.Data)
+		}
+		r := res.Data.(*library.ImportReport)
+		verb := ""
+		if *dry {
+			verb = dim(" (dry run: nothing changed)")
+		}
+		fmt.Printf("%s %s: %d clips for %s%s\n", green("✓"), r.Manifest, r.Clips, bold(r.Game), verb)
+		for _, m := range r.Matched {
+			fmt.Printf("  %s %-28s %s %s\n", green("linked  "), m.File, cyan(m.ID), dim("by "+m.By))
+		}
+		for _, m := range r.Imported {
+			fmt.Printf("  %s %-28s %s\n", cyan("imported"), m.File, cyan(m.ID))
+		}
+		for _, f := range r.Missing {
+			fmt.Printf("  %s %-28s %s\n", yellow("missing "), f, dim("no file next to the manifest and no library match"))
+		}
+		return nil
+
+	case "export":
+		if len(rest) == 0 || *to == "" {
+			return usageErr("lib export needs item ids and --to DIR").
+				Hint("mediagen lib export 5a67 c3d4 --to ~/Documents/workspace/realms/assets/sfx [--pool door]")
+		}
+		p := map[string]any{"ids": rest, "dir": *to}
+		for k, v := range map[string]string{"pool": *pool, "name": *name, "format": *format, "game": *game} {
+			if v != "" {
+				p[k] = v
+			}
+		}
+		if *dry {
+			p["dry_run"] = true
+		}
+		res, err := call("library_export", p)
+		if err != nil {
+			return err
+		}
+		if g.json {
+			return printJSON(res.Data)
+		}
+		r := res.Data.(*library.ExportReport)
+		for _, f := range r.Files {
+			size := ""
+			if f.Bytes > 0 {
+				size = humanBytes(int(f.Bytes))
+			}
+			fmt.Printf("%s %-7s %s  %s %s\n", green("✓"), f.Action, bold(f.Path), dim(f.Encoded), dim(size))
+		}
+		where := r.Manifest
+		if r.Pool != "" {
+			where += " (pool " + r.Pool + ")"
+		}
+		if r.DryRun {
+			fmt.Println(dim("dry run: nothing was written; " + where + " would be updated"))
+		} else {
+			fmt.Println(dim("updated " + where + " for " + r.Game))
+		}
+		return nil
+
+	case "pack":
+		if len(rest) != 1 || *release == "" {
+			return usageErr("lib pack needs one manifest.json and --release NAME").
+				Hint("mediagen lib pack assets/ambience/manifest.json --release exultimate-ambience-r2")
+		}
+		p := map[string]any{"manifest": rest[0], "release": *release}
+		if *repo != "" {
+			p["repo"] = *repo
+		}
+		if *outDir != "" {
+			p["out_dir"] = *outDir
+		}
+		res, err := call("library_pack", p)
+		if err != nil {
+			return err
+		}
+		if g.json {
+			return printJSON(res.Data)
+		}
+		r := res.Data.(*library.PackReport)
+		fmt.Printf("%s %s  %s\n", green("✓"), bold(r.Zip), dim(fmt.Sprintf("%d files, %s", r.Files, humanBytes(int(r.Bytes)))))
+		fmt.Printf("  %s %s\n", dim("sha256 "), r.SHA256)
+		fmt.Printf("  %s %s\n", dim("recorded"), "in "+r.Manifest+" as its source")
+		for _, n := range res.Notes {
+			fmt.Printf("  %s %s\n", yellow("note"), n)
+		}
+		fmt.Printf("\nto publish it:\n  %s\n", cyan(r.Upload))
+		return nil
+
 	case "tags":
 		l, _, err := library.Open(env.Config.LibraryRoot)
 		if err != nil {
@@ -304,8 +432,8 @@ func runLib(ctx context.Context, args []string) error {
 		}
 		return nil
 	}
-	e := usageErr("unknown lib subcommand %q", sub).With("subcommands", "scan, search (ls), show, tag, set, add, tags")
-	if s := tool.Closest(sub, []string{"scan", "search", "show", "tag", "set", "add", "tags"}); s != "" {
+	e := usageErr("unknown lib subcommand %q", sub).With("subcommands", "scan, search (ls), show, tag, set, add, tags, import, export, pack")
+	if s := tool.Closest(sub, []string{"scan", "search", "show", "tag", "set", "add", "tags", "import", "export", "pack"}); s != "" {
 		e.Hint("did you mean `mediagen lib %s`?", s)
 	}
 	return e

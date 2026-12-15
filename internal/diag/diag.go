@@ -15,6 +15,7 @@ import (
 
 	"github.com/pridkett/mediagen/internal/config"
 	"github.com/pridkett/mediagen/internal/errs"
+	"github.com/pridkett/mediagen/internal/library"
 	"github.com/pridkett/mediagen/internal/tool"
 	"github.com/pridkett/mediagen/internal/upstream"
 )
@@ -102,6 +103,17 @@ func Run(ctx context.Context, env *tool.Env, live map[string]bool, outDir string
 		default:
 			d.add(Check{Step: "config file", Status: "ok", Message: f.Path + " loaded"})
 		}
+	}
+
+	// The media library and the encoder it exports with. Neither is needed to generate.
+	libDetails := map[string]any{"root": cfg.LibraryRoot}
+	enc := library.EncoderFromConfig()
+	if p, err := enc.FindFFmpeg(); err == nil {
+		libDetails["ffmpeg"] = p
+		d.add(Check{Step: "library", Status: "ok", Message: "library at " + cfg.LibraryRoot + "; ffmpeg found for exports", Details: libDetails})
+	} else {
+		d.add(Check{Step: "library", Status: "warn", Message: "library at " + cfg.LibraryRoot + "; ffmpeg not found, so `mediagen lib export` can only copy files (format keep)",
+			Details: libDetails, Hints: errs.As(err).Hints})
 	}
 
 	providers := []upstream.Provider{upstream.OpenAI, upstream.ElevenLabs}

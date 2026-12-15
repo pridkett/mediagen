@@ -74,3 +74,41 @@ var addSchema = json.RawMessage(`{
     "move": {"type": "boolean", "default": false, "description": "Move the file into the library instead of copying it."}
   }
 }`)
+
+var importSchema = json.RawMessage(`{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifest"],
+  "properties": {
+    "manifest": {"type": "string", "minLength": 1, "description": "Path to a game folder's manifest.json (~ is expanded), e.g. ~/Documents/workspace/exultimate/assets/ambience/manifest.json."},
+    "game": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$", "description": "Game name to record. Default: the name of the git checkout the manifest is in."},
+    "dry_run": {"type": "boolean", "default": false, "description": "Only report what would be matched and imported; change nothing."}
+  }
+}`)
+
+var exportSchema = json.RawMessage(`{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ids", "dir"],
+  "properties": {
+    "ids": {"type": "array", "items": {"type": "string", "minLength": 4}, "minItems": 1, "maxItems": 200, "description": "Items to export: ids from library_search (or unique prefixes, or paths)."},
+    "dir": {"type": "string", "minLength": 1, "description": "The game folder to export into (it must exist), e.g. ~/Documents/workspace/realms/assets/sfx. Its manifest.json is created or updated."},
+    "pool": {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "description": "Also add the files to this pool in the manifest, e.g. \"tavern\": a set the game rotates through for variety."},
+    "name": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,80}$", "description": "File name stem (no extension) when exporting one item. Default: a slug of the title, else the original name without its timestamp. An item already in the manifest keeps its name."},
+    "format": {"type": "string", "enum": ["auto", "keep"], "default": "auto", "description": "auto: audio becomes Opus (library.export.opus_bitrate, default 48k) and images WebP (library.export.webp_quality), using ffmpeg; files already in that format are copied. keep: copy files as they are."},
+    "game": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$", "description": "Game name to record on the items. Default: the git checkout's folder name."},
+    "dry_run": {"type": "boolean", "default": false, "description": "Only report the file names and actions; write nothing."}
+  }
+}`)
+
+var packSchema = json.RawMessage(`{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifest", "release"],
+  "properties": {
+    "manifest": {"type": "string", "minLength": 1, "description": "Path to the game folder's manifest.json whose raw takes to pack."},
+    "release": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", "description": "Release name, also the zip's name: game, set and revision, e.g. exultimate-ambience-r2."},
+    "repo": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", "description": "GitHub repo (OWNER/NAME) that will hold the release. Default: library.release.repo / $MEDIAGEN_RELEASE_REPO."},
+    "out_dir": {"type": "string", "minLength": 1, "description": "Where to write the zip. Default: releases/ in the library."}
+  }
+}`)

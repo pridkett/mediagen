@@ -193,6 +193,14 @@ mode = %q
 [library]         # the media library ("mediagen lib" and the library_* tools)
 # root = "~/mediagen"   # default: output_dir, so everything generated is in it
 
+[library.export]  # "mediagen lib export": encoding for files shipped in a game
+# ffmpeg = "ffmpeg"
+# opus_bitrate = "48k"
+# webp_quality = 90
+
+[library.release] # "mediagen lib pack": where raw-take zips are published
+# repo = "OWNER/NAME"
+
 [models]          # default model per tool; provider ids in direct mode, aliases in proxy mode
 # image = "gpt-image-2.6-sunburst"
 # music = "music_v2"

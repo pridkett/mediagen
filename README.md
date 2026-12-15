@@ -166,8 +166,25 @@ mediagen lib add ~/Downloads/keeper.png --source chatgpt --prompt "lighthouse ke
 mediagen lib scan                              # what changed; files without a sidecar
 ```
 
+Games ship Opus and WebP files with a `manifest.json` per media folder that
+records each file's prompt, model and raw take. The library reads and writes
+those manifests:
+
+```sh
+mediagen lib import ~/Documents/workspace/exultimate/assets/ambience/manifest.json
+mediagen lib export 5a67 c3d4 --to ~/Documents/workspace/realms/assets/sfx --pool door
+mediagen lib pack ~/Documents/workspace/realms/assets/sfx/manifest.json --release realms-sfx-r1
+```
+
+`import` links a game's clips to library items (and copies in any it doesn't
+have), `export` encodes items with ffmpeg into a game folder and adds them to
+its manifest (optionally to a pool the game rotates through), and `pack` zips
+the raw takes for a GitHub release and prints the `gh` command to upload it.
+`mediagen help manifests` describes the format.
+
 Agents get the same operations as MCP tools: `library_search`, `library_get`,
-`library_update`, `library_add` and `library_scan`. Tags, ratings and notes
+`library_update`, `library_add`, `library_scan`, `library_import_manifest`,
+`library_export` and `library_pack`. Tags, ratings and notes
 are written into a `library` block in the item's sidecar; media files are never
 changed. The folder is `library.root` in the config (default `output_dir`).
 `mediagen help library` has the details.
