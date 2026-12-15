@@ -18,9 +18,10 @@ import (
 var serveCommand = &command{
 	Name:    "serve",
 	Summary: "Serve the media library as a web page, a JSON API and MCP over HTTP",
-	Usage:   "mediagen serve [--listen ADDR] [--root DIR]",
+	Usage:   "mediagen serve [--listen ADDR] [--root DIR] [--plan PATH]",
 	Details: "One HTTP server with three things on it:\n\n" +
 		"  /          the library page: browse, search, play, tag, rate, make more takes, export into a game\n" +
+		"  /plans     what each game still needs: generate the gaps, listen, keep or reject (`mediagen help plans`)\n" +
 		"  /api/      POST /api/call/TOOL with the tool's JSON arguments runs any tool, as `mediagen TOOL --json`\n" +
 		"             does; GET /api/tools lists them with their schemas\n" +
 		"  /mcp       the MCP server over Streamable HTTP, for agents on other machines\n\n" +
@@ -32,6 +33,7 @@ var serveCommand = &command{
 	Flags: []flagDoc{
 		{"--listen", "ADDR", "Address to listen on, e.g. :8370 for every interface (default web.listen / $MEDIAGEN_WEB_LISTEN)."},
 		{"--root", "DIR", "Library folder (default library.root / $MEDIAGEN_LIBRARY_ROOT, else the output directory)."},
+		{"--plan", "PATH", "Also serve this plan; repeatable. library.plans in the config file sets them for good."},
 	},
 	Examples: []string{
 		"mediagen serve",
@@ -47,7 +49,9 @@ func runServe(ctx context.Context, args []string) error {
 	fs := newFlags("serve")
 	listen := fs.String("listen", "", "")
 	root := fs.String("root", "", "")
-	if err := parseFlags(fs, "serve", args, map[string]bool{"listen": true, "root": true}); err != nil {
+	var plans multi
+	fs.Var(&plans, "plan", "")
+	if err := parseFlags(fs, "serve", args, map[string]bool{"listen": true, "root": true, "plan": true}); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
@@ -59,6 +63,9 @@ func runServe(ctx context.Context, args []string) error {
 	}
 	if *root != "" {
 		env.Config.LibraryRoot = config.ExpandHome(*root)
+	}
+	if err := addPlans(env.Config, plans); err != nil {
+		return err
 	}
 	addr := *listen
 	if addr == "" {
@@ -76,6 +83,9 @@ func runServe(ctx context.Context, args []string) error {
 		return err
 	} else if !g.json {
 		fmt.Fprintf(os.Stderr, "%s library %s: %d items\n", green("✓"), rep.Root, rep.Items)
+	}
+	if _, err := library.Plans(env.Config); err != nil {
+		fmt.Fprintf(os.Stderr, "%s a plan can't be used:\n%v\n", yellow("warning"), err)
 	}
 	srv, err := web.New(ctx, env, g.version)
 	if err != nil {
@@ -95,6 +105,12 @@ func runServe(ctx context.Context, args []string) error {
 		_ = printJSON(map[string]any{"listening": ln.Addr().String(), "url": url, "auth": srv.Mode(), "root": env.Config.LibraryRoot})
 	} else {
 		fmt.Fprintf(os.Stderr, "%s %s  %s\n", green("✓"), bold(url), dim("auth "+srv.Mode()+" · MCP at "+url+"/mcp · Ctrl-C stops"))
+	}
+	plansReady, _ := library.Plans(env.Config)
+	for _, p := range plansReady {
+		if !g.json {
+			fmt.Fprintf(os.Stderr, "  %s: %s/plan/%s\n", p.Title, url, p.Game)
+		}
 	}
 	go func() {
 		<-ctx.Done()

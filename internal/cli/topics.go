@@ -44,6 +44,7 @@ func init() {
 		{"models", "How the model for each tool is chosen", modelsText},
 		{"library", "The media library: finding, tagging and reusing media made earlier", libraryText},
 		{"manifests", "Game manifests: import, export into a game, pools, raw-take zips", manifestsText},
+		{"plans", "Plans: the media a game needs, filling the gaps, its own import step", plansText},
 		{"web", "mediagen serve: the library page, /api, MCP over HTTP, login, container", webText},
 		{"errors", "Error kinds, exit codes and JSON errors", errorsText()},
 	}
@@ -524,6 +525,79 @@ writes releases/realms-sfx-r1.zip in the library with every clip's raw take
 "source". It uploads nothing; it prints the gh command that does. The repo
 comes from --repo or library.release.repo.`
 
+const plansText = `# Plans
+
+A plan is a JSON file in a game's repository that lists the music, sound
+effects and pictures the game needs, with the request that makes each one. It
+shows what is still missing, fills the gaps, and runs the game's own import
+step when you keep a take.
+
+  $ mediagen serve                          # then open /plans
+  $ mediagen plan show                      # entries and how their takes stand
+  $ mediagen plan generate --dry-run        # check every missing request, free
+  $ mediagen plan generate --takes 2        # until each entry has 2 usable takes
+  $ mediagen plan generate hub town         # only these
+  $ mediagen plan sync                      # run the import step for every entry
+
+"--takes N" counts takes that are kept or waiting for review. Rejected ones
+don't count, so running it again only fills gaps.
+
+Tell mediagen about a plan in the config file, or pass --plan PATH:
+
+  [library]
+  plans = ["~/src/mygame/assets/audio/plan.json"]
+
+# The file
+
+  {
+    "game": "mygame",                       names the takes' folder and group
+    "title": "My Game · audio",
+    "on_change": ["./import.py", "sync"],   optional; see below
+    "groups": [{
+      "kind": "music",                      music, sfx, speech, image or other
+      "title": "Music",
+      "tool": "music_compose",              the mediagen tool that makes it
+      "start": true,                        takes have a loop start to set
+      "playing": ["music/{id}.opus"],       the files the game has now
+      "defaults": {"output_format": "opus_48000_128"},   for every request
+      "entries": [{
+        "id": "hub",
+        "detail": "Town menu. Loops.", "category": "places", "note": "...",
+        "request": {"prompt": "...", "music_length_ms": 150000}
+      }]
+    }]
+  }
+
+A request is exactly what the tool takes (` + "`mediagen help music`" + `). Fields
+mediagen doesn't know are left alone, so a game can keep its own there.
+
+# Takes
+
+Takes are ordinary library items in the folder and group GAME/KIND/ID, so
+search, tags, ratings and ` + "`mediagen lib pack`" + ` work on them. Any other item
+joins an entry when its group is set:
+
+  $ mediagen lib set 5a67 group=mygame/sfx/door-creak
+
+# The import step (on_change)
+
+Without it, put takes in the game with ` + "`mediagen lib export`" + `. With it,
+mediagen runs the command whenever a take's status, rating, start or group
+changes, whether from the page, the command line or an agent. It runs in the
+plan's folder, one at a time. {id} and {kind} are filled in, and stdin is:
+
+  {"game", "kind", "id", "entry": {the entry as written},
+   "takes": [{"id", "path", "sha256", "status", "rating", "start", "seconds",
+              "prompt", "model", "tool", "created"}]}
+
+It prints one JSON object: {"summary": "...", "used": {"TAKE ID": "FILE"}}.
+"used" says which takes the game now plays. If it fails, or prints
+{"error": "...", "hint": "..."}, the review is undone, so the library and
+the game never disagree.
+
+Only plans you list are used: an agent can't make mediagen run a command by
+naming a file.`
+
 const webText = `# The web page
 
   $ mediagen serve                     # http://127.0.0.1:8370, this machine only
@@ -532,7 +606,8 @@ const webText = `# The web page
 The page browses the library (grid of pictures and players, filters, search),
 shows an item's prompt, request and provider metadata, edits its title, tags,
 status, rating and notes, makes more takes, exports it into a game folder,
-and swaps in a better take. On the grid: j/k move, space plays, y keeps,
+and swaps in a better take. /plans shows what each game still needs, makes the
+missing takes and puts the ones you keep into the game (` + "`mediagen help plans`" + `). On the grid: j/k move, space plays, y keeps,
 x rejects, enter opens.
 
 The same server answers:

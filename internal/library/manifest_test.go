@@ -164,6 +164,9 @@ func TestExportEncodes(t *testing.T) {
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("ffmpeg not installed")
 	}
+	if out, _ := exec.Command("ffmpeg", "-hide_banner", "-encoders").Output(); !strings.Contains(string(out), "libwebp") {
+		t.Skip("this ffmpeg can't write WebP (Homebrew's is built without libwebp)")
+	}
 	l, _, _ := Open(fixture(t))
 	dir := game(t, "realms")
 	rep, err := l.Export(context.Background(), []string{"door.wav", "keeper.png"}, ExportOptions{Dir: dir}, Encoder{FFmpeg: "ffmpeg", OpusBitrate: "48k", WebPQuality: 80})

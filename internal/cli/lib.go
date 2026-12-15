@@ -26,7 +26,7 @@ var libCommand = &command{
 		"  search [WORDS...]  (ls)   find items by words and filters\n" +
 		"  show ID                   everything about one item\n" +
 		"  tag ID [+]TAG... -TAG...  add tags (bare or +tag), remove them (-tag)\n" +
-		"  set ID KEY=VALUE...       title, status, rating, notes, kind, source, group\n" +
+		"  set ID KEY=VALUE...       title, status, rating, start, notes, kind, source, group\n" +
 		"  add FILE [flags]          bring in a file mediagen didn't make\n" +
 		"  tags                      every tag in use, with counts\n" +
 		"  import MANIFEST           link a game's manifest.json clips to the library\n" +
@@ -269,10 +269,10 @@ func runLib(ctx context.Context, args []string) error {
 	case "set":
 		if len(rest) < 2 {
 			return usageErr("lib set needs an ID and KEY=VALUE pairs").
-				Hint("keys: title, status, rating, notes, kind, source, group. Example: mediagen lib set a896 status=keep rating=4")
+				Hint("keys: title, status, rating, start, notes, kind, source, group. Example: mediagen lib set a896 status=keep rating=4")
 		}
 		p := map[string]any{"id": rest[0]}
-		allowed := []string{"title", "status", "rating", "notes", "kind", "source", "group"}
+		allowed := []string{"title", "status", "rating", "start", "notes", "kind", "source", "group"}
 		for _, kv := range rest[1:] {
 			k, v, ok := strings.Cut(kv, "=")
 			if !ok || !slices.Contains(allowed, k) {
@@ -283,6 +283,14 @@ func runLib(ctx context.Context, args []string) error {
 				n, err := strconv.Atoi(v)
 				if err != nil {
 					return usageErr("rating must be a whole number 0-5, got %q", v)
+				}
+				p[k] = n
+				continue
+			}
+			if k == "start" {
+				n, err := strconv.ParseFloat(v, 64)
+				if err != nil {
+					return usageErr("start must be a number of seconds, got %q", v)
 				}
 				p[k] = n
 				continue
@@ -538,6 +546,9 @@ func libUpdate(call func(string, map[string]any) (*tool.Result, error), p map[st
 	d := res.Data.(map[string]any)
 	fmt.Printf("%s updated %s\n", green("✓"), dim(fmt.Sprint(d["id"])))
 	printItem(d)
+	for _, n := range res.Notes {
+		fmt.Printf("%s %s\n", green("✓"), n)
+	}
 	return nil
 }
 

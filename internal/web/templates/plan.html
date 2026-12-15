@@ -1,0 +1,11 @@
+{{define "content"}}
+<div class="plan" id="plan" data-game="{{.Data.Game}}">
+<h1>{{.Data.Title}}</h1>
+<div class="muted" id="where"></div>
+<div class="bar" id="tabs"></div>
+<div class="panel" id="queue"></div>
+<div id="list"></div>
+<div class="dock"><div class="row"><audio id="player" controls></audio><span id="now" class="muted"></span><span id="msg" role="status"></span></div></div>
+</div>
+<script src="/static/plan.js" defer></script>
+{{end}}

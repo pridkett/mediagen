@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,6 +22,7 @@ type Patch struct {
 	Kind       *string  `json:"kind,omitempty"`
 	Status     *string  `json:"status,omitempty"`
 	Rating     *int     `json:"rating,omitempty"`
+	Start      *float64 `json:"start,omitempty"`
 	Notes      *string  `json:"notes,omitempty"`
 	Source     *string  `json:"source,omitempty"`
 	Group      *string  `json:"group,omitempty"`
@@ -54,6 +56,9 @@ func (p *Patch) Validate() error {
 	if p.Rating != nil && (*p.Rating < 0 || *p.Rating > 5) {
 		return errs.New(errs.Validation, "rating must be 0 to 5, got %d", *p.Rating).Hint("0 clears the rating")
 	}
+	if p.Start != nil && *p.Start < 0 {
+		return errs.New(errs.Validation, "start must be 0 or more seconds, got %g", *p.Start)
+	}
 	for _, list := range [][]string{p.Tags, p.AddTags, p.RemoveTags} {
 		for _, t := range list {
 			if err := CheckTag(t); err != nil {
@@ -85,6 +90,9 @@ func (l *Library) Update(ref string, p Patch) (*Item, error) {
 	}
 	if p.Rating != nil {
 		m.Rating = *p.Rating
+	}
+	if p.Start != nil {
+		m.Start = math.Round(*p.Start*100) / 100
 	}
 	if p.Notes != nil {
 		m.Notes = *p.Notes

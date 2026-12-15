@@ -47,6 +47,7 @@ var updateSchema = json.RawMessage(`{
     "title": {"type": "string", "maxLength": 200, "description": "Short human name, e.g. \"Song thrush, short phrase\". Empty string clears it."},
     "status": {"type": "string", "enum": ["candidate", "keep", "reject", "replaced"], "description": "candidate = new, not judged yet; keep = good; reject = hidden from searches; replaced = superseded by a better take."},
     "rating": {"type": "integer", "minimum": 0, "maximum": 5, "description": "1 (poor) to 5 (great); 0 clears it."},
+    "start": {"type": "number", "minimum": 0, "description": "Seconds into the file where the loop or the sound should begin, for a game's import step (see the plans help topic)."},
     "notes": {"type": "string", "maxLength": 4000, "description": "Free text, e.g. why it was kept or what to fix. Empty string clears it."},
     "add_tags": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 64}, "maxItems": 50, "description": "Tags to add. Use key:value for facets: region:forest, mood:tense, scene:tavern."},
     "remove_tags": {"type": "array", "items": {"type": "string", "minLength": 1, "maxLength": 64}, "maxItems": 50, "description": "Tags to remove (case-insensitive)."},
@@ -137,5 +138,16 @@ var replaceSchema = json.RawMessage(`{
     "old": {"type": "string", "minLength": 4, "description": "The item being replaced; it becomes status \"replaced\" (hidden from searches)."},
     "new": {"type": "string", "minLength": 4, "description": "The better take; it becomes \"keep\" in the same group."},
     "export": {"type": "boolean", "default": false, "description": "Also put the new take into every game manifest that ships the old one, under the same file name (encoded as library_export does)."}
+  }
+}`)
+
+var planSchema = json.RawMessage(`{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "game": {"type": "string", "description": "The plan's game, e.g. \"therealms\". Optional when only one plan is set up."},
+    "kind": {"type": "string", "enum": ["image", "music", "sfx", "speech", "other"], "description": "Only this group."},
+    "id": {"type": "string", "description": "Only this entry."},
+    "missing": {"type": "boolean", "description": "Only entries with no usable take (none kept or waiting for review)."}
   }
 }`)
