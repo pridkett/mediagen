@@ -2,8 +2,11 @@ package cli
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -65,5 +68,74 @@ func TestLibCommands(t *testing.T) {
 	// the MCP tool name works as a command too
 	if out, _, code = run(t, "library_get", `{"id":"`+id+`","preview":false}`, "--json"); code != 0 || !strings.Contains(out, "lighthouse keeper") {
 		t.Fatalf("library_get: %d %s", code, out)
+	}
+}
+
+func TestLibVariantAndReplace(t *testing.T) {
+	cleanEnv(t)
+	var bodies []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		json.NewDecoder(r.Body).Decode(&b)
+		bodies = append(bodies, b)
+		w.Header().Set("Content-Type", "audio/mpeg")
+		w.Write([]byte("ID3 take " + strconv.Itoa(len(bodies))))
+	}))
+	defer srv.Close()
+	t.Setenv("ELEVENLABS_API_KEY", "k")
+	t.Setenv("MEDIAGEN_ELEVENLABS_BASE_URL", srv.URL)
+	root := os.Getenv("MEDIAGEN_OUTPUT_DIR") // the library defaults to the output folder
+
+	out, errOut, code := run(t, "sfx", `{"text":"door creak","library":{"title":"Door","tags":["door"]}}`, "--set", "output_name=door", "--json")
+	if code != 0 {
+		t.Fatalf("sfx: %d %s %s", code, out, errOut)
+	}
+	if _, sent := bodies[0]["library"]; sent {
+		t.Fatalf("library fields were sent upstream: %v", bodies[0])
+	}
+	out, _, code = run(t, "lib", "show", "door.mp3", "--json")
+	var orig map[string]any
+	json.Unmarshal([]byte(out), &orig)
+	lib, _ := orig["library"].(map[string]any)
+	if code != 0 || lib["title"] != "Door" {
+		t.Fatalf("filed: %d %s", code, out)
+	}
+	id := orig["id"].(string)
+
+	out, errOut, code = run(t, "lib", "variant", id, "--n", "2", "--prompt-add", "further away", "--json")
+	if code != 0 {
+		t.Fatalf("variant: %d %s %s", code, out, errOut)
+	}
+	if len(bodies) != 3 || bodies[2]["text"] != "door creak, further away" {
+		t.Fatalf("variant requests: %v", bodies)
+	}
+	var rep struct {
+		Group string           `json:"group"`
+		Items []map[string]any `json:"items"`
+	}
+	json.Unmarshal([]byte(out), &rep)
+	if len(rep.Items) != 2 || rep.Group != "g-"+id {
+		t.Fatalf("variant report: %s", out)
+	}
+	v := rep.Items[0]["library"].(map[string]any)
+	if v["variant_of"] != id || v["role"] != "complement" || v["tags"].([]any)[0] != "door" ||
+		filepath.Dir(rep.Items[0]["path"].(string)) != root {
+		t.Fatalf("variant item: %v", rep.Items[0])
+	}
+	newID := rep.Items[1]["id"].(string)
+	if out, _, code = run(t, "lib", "replace", id, newID); code != 0 {
+		t.Fatalf("replace: %d %s", code, out)
+	}
+	out, _, _ = run(t, "lib", "search", "--json")
+	if strings.Contains(out, id) {
+		t.Fatalf("replaced item still listed: %s", out)
+	}
+	out, _, _ = run(t, "lib", "search", "--group", "g-"+id, "--status", "any", "--json")
+	var all struct {
+		Total int `json:"total"`
+	}
+	json.Unmarshal([]byte(out), &all)
+	if all.Total != 3 {
+		t.Fatalf("group: %s", out)
 	}
 }

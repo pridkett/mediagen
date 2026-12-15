@@ -66,6 +66,9 @@ type ExportOptions struct {
 	Format string // auto (Opus for audio, WebP for images) or keep
 	Game   string // game name; default: the git checkout's folder name
 	DryRun bool
+	// Replaces, for a single item, takes over this item's manifest entry
+	// (same file name), so the game gets the new take in place of the old.
+	Replaces *Item
 }
 
 // ExportedFile is one file an export wrote (or would write).
@@ -177,6 +180,11 @@ func (l *Library) Export(ctx context.Context, refs []string, o ExportOptions, en
 		ext, how := targetExt(it, o.Format)
 		clip := m.Clip(it.ID, it.SHA256, "")
 		action := "updated"
+		if o.Replaces != nil {
+			if c := m.Clip(o.Replaces.ID, o.Replaces.SHA256, ""); c != nil {
+				clip, action = c, "replaced"
+			}
+		}
 		var file string
 		if clip != nil {
 			file = clip.str("file")
@@ -197,7 +205,7 @@ func (l *Library) Export(ctx context.Context, refs []string, o ExportOptions, en
 		taken[file] = true
 		out := filepath.Join(dir, file)
 		ef := ExportedFile{ID: it.ID, File: file, Path: out, Action: action, Encoded: how}
-		if clip != nil && clip.str("raw_sha256") == it.SHA256 && clip.str("file") == file {
+		if action != "replaced" && clip != nil && clip.str("raw_sha256") == it.SHA256 && clip.str("file") == file {
 			if sum, err := hashFile(out); err == nil && sum == clip.str("sha256") {
 				// already shipped from this take: don't re-encode (encoders aren't byte-stable)
 				ef.Action, ef.Encoded = "unchanged", "kept"
@@ -205,7 +213,7 @@ func (l *Library) Export(ctx context.Context, refs []string, o ExportOptions, en
 					m.AddToPool(o.Pool, file)
 				}
 				if !o.DryRun {
-					if err := l.addUse(it, Use{Game: game, Manifest: rel, File: file}); err != nil {
+					if err := l.addUse(it, Use{Game: game, Manifest: rel, File: file, Path: mpath}); err != nil {
 						return nil, err
 					}
 				}
@@ -270,8 +278,15 @@ func (l *Library) Export(ctx context.Context, refs []string, o ExportOptions, en
 		if o.Pool != "" {
 			m.AddToPool(o.Pool, file)
 		}
-		if err := l.addUse(it, Use{Game: game, Manifest: rel, File: file}); err != nil {
+		if err := l.addUse(it, Use{Game: game, Manifest: rel, File: file, Path: mpath}); err != nil {
 			return nil, err
+		}
+		if action == "replaced" {
+			if prev, err := l.Get(o.Replaces.ID); err == nil {
+				if err := l.dropUse(prev, mpath, firstNonEmpty(old, file)); err != nil {
+					return nil, err
+				}
+			}
 		}
 		rep.Files = append(rep.Files, ef)
 	}

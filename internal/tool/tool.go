@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -193,6 +194,17 @@ var (
 			"pattern":     `^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`,
 			"description": "Subdirectory under the output directory ($MEDIAGEN_OUTPUT_DIR) to write into, e.g. \"realms/sfx\". Relative only; \"..\" is rejected. Created if missing.",
 		},
+		"library": map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"description":          "File the output in the media library as it is made (all optional; not sent to the provider). library_update can change these later.",
+			"properties": map[string]any{
+				"title": map[string]any{"type": "string", "maxLength": 200, "description": "Short human name."},
+				"tags": map[string]any{"type": "array", "maxItems": 50, "items": map[string]any{"type": "string", "minLength": 1, "maxLength": 64},
+					"description": "Tags, e.g. [\"door\", \"scene:tavern\"]. Use key:value for facets."},
+				"group": map[string]any{"type": "string", "maxLength": 100, "description": "Group tying takes of one idea together."},
+			},
+		},
 	}
 )
 
@@ -221,7 +233,7 @@ func (t *Tool) schema() (map[string]any, error) {
 			}
 		}
 		if t.WritesFiles {
-			for _, k := range []string{"output_name", "output_subdir"} {
+			for _, k := range []string{"output_name", "output_subdir", "library"} {
 				props[k] = outputProps[k]
 				t.order = append(t.order, k)
 			}
@@ -372,12 +384,43 @@ func (t *Tool) Call(ctx context.Context, env *Env, raw json.RawMessage) (*Result
 		}
 		args["model"] = m
 	}
+	lib, _ := args["library"].(map[string]any)
+	delete(args, "library")
 	res, err := t.Run(ctx, env, args)
 	if err != nil {
 		e := errs.As(err)
 		return nil, e.With("tool", t.Name).With("model", args.String("model"))
 	}
+	if len(lib) > 0 {
+		for _, f := range res.Files {
+			fileLibrary(f.Sidecar, lib)
+		}
+	}
 	return res, nil
+}
+
+// fileLibrary adds the caller's library fields to a new sidecar. Best effort:
+// the media file is already saved.
+func fileLibrary(sidecar string, lib map[string]any) {
+	if sidecar == "" {
+		return
+	}
+	b, err := os.ReadFile(sidecar)
+	if err != nil {
+		return
+	}
+	var sc map[string]any
+	if json.Unmarshal(b, &sc) != nil {
+		return
+	}
+	block := map[string]any{"status": "candidate"}
+	for k, v := range lib {
+		block[k] = v
+	}
+	sc["library"] = block
+	if out, err := json.MarshalIndent(sc, "", "  "); err == nil {
+		_ = os.WriteFile(sidecar, append(out, '\n'), 0o644)
+	}
 }
 
 // ResolveModel picks the model and says why: explicit, then $ENV, then (proxy)

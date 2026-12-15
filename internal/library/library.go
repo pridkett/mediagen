@@ -41,8 +41,9 @@ var toolKinds = map[string]string{
 // Use records one place a game uses an item.
 type Use struct {
 	Game     string `json:"game"`
-	Manifest string `json:"manifest,omitempty"`
+	Manifest string `json:"manifest,omitempty"` // relative to the game's checkout
 	File     string `json:"file,omitempty"`
+	Path     string `json:"path,omitempty"` // the manifest's absolute path on this machine
 }
 
 // Meta is the "library" block in a sidecar: what a person or agent added.

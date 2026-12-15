@@ -404,7 +404,9 @@ item you can search, tag and reuse, whichever game it was made for.
   $ mediagen lib add ~/Downloads/keeper.png --source chatgpt --prompt "..."
 
 The same operations are MCP tools: library_search, library_get,
-library_update, library_add, library_scan. Each is also a command
+library_update, library_add, library_scan, library_variant,
+library_replace, and for games library_import_manifest, library_export and
+library_pack (see ` + "`mediagen help manifests`" + `). Each is also a command
 (` + "`mediagen library_search '{\"query\":\"door\"}'`" + `), like the generation tools.
 
 # Where it is
@@ -432,6 +434,28 @@ folder stays plain files that can be copied, synced or backed up.
 A file with no sidecar is not an item; ` + "`mediagen lib scan`" + ` lists them and
 ` + "`mediagen lib add FILE`" + ` brings one in. A file from outside the library is
 copied under imported/ (or --subdir) first.
+
+# More takes
+
+  $ mediagen lib variant 5a67 --n 2                        # two more, for variety
+  $ mediagen lib variant c3d4 --role replacement --prompt-add "darker, slower"
+  $ mediagen lib variant 03ae --reference --prompt "the same keeper, holding a lantern"
+  $ mediagen lib replace 5a67 9e1f --export                # use the new take everywhere
+
+variant runs the request stored in the sidecar again through the same tool,
+with --prompt, --prompt-add or --set changes. Each take is a paid provider
+call; --dry-run shows the request. New takes are saved next to the original,
+join its group with its tags, and start as candidates. role complement (the
+default) means "use beside it", for example in a pool; role replacement means
+"one of these may replace it". --reference (images) sends the original to
+image_edit so the character or style stays the same.
+
+replace marks the old item replaced and the new one keep. With --export it
+also puts the new take into every game manifest that ships the old one,
+under the same file name.
+
+Generation tools take an optional "library" object ({"title", "tags",
+"group"}) that files the output as it is made. It is not sent to the provider.
 
 # The index
 

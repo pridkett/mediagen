@@ -112,3 +112,30 @@ var packSchema = json.RawMessage(`{
     "out_dir": {"type": "string", "minLength": 1, "description": "Where to write the zip. Default: releases/ in the library."}
   }
 }`)
+
+var variantSchema = json.RawMessage(`{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id"],
+  "properties": {
+    "id": {"type": "string", "minLength": 4, "description": "The item to make more takes of (id, unique prefix or path)."},
+    "n": {"type": "integer", "minimum": 1, "maximum": 10, "default": 1, "description": "How many takes. Each is a separate, paid provider call."},
+    "role": {"type": "string", "enum": ["complement", "replacement"], "default": "complement", "description": "complement: more takes to use beside the original (for variety, e.g. a pool). replacement: candidates to replace it; pick one with library_replace."},
+    "prompt": {"type": "string", "minLength": 1, "description": "Use this prompt instead of the stored one."},
+    "prompt_add": {"type": "string", "minLength": 1, "description": "Add this to the end of the prompt, e.g. \"slightly higher pitched, more distant\"."},
+    "set": {"type": "object", "description": "Fields merged over the stored request, e.g. {\"duration_seconds\": 2, \"prompt_influence\": 0.5}. Same fields as the generating tool."},
+    "reference": {"type": "boolean", "default": false, "description": "Images only: send the original to image_edit as a reference image, so the variant keeps its character or style."},
+    "dry_run": {"type": "boolean", "default": false, "description": "Only show the tool and request that would be sent; generate nothing."}
+  }
+}`)
+
+var replaceSchema = json.RawMessage(`{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["old", "new"],
+  "properties": {
+    "old": {"type": "string", "minLength": 4, "description": "The item being replaced; it becomes status \"replaced\" (hidden from searches)."},
+    "new": {"type": "string", "minLength": 4, "description": "The better take; it becomes \"keep\" in the same group."},
+    "export": {"type": "boolean", "default": false, "description": "Also put the new take into every game manifest that ships the old one, under the same file name (encoded as library_export does)."}
+  }
+}`)

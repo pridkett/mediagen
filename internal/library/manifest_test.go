@@ -66,7 +66,7 @@ func TestImport(t *testing.T) {
 		t.Fatal("import changed the game's manifest")
 	}
 	door, _ = l.Get(door.ID)
-	if len(door.Meta.UsedIn) != 1 || door.Meta.UsedIn[0] != (Use{Game: "exultimate", Manifest: "assets/sfx/manifest.json", File: "door.opus"}) {
+	if len(door.Meta.UsedIn) != 1 || door.Meta.UsedIn[0] != (Use{Game: "exultimate", Manifest: "assets/sfx/manifest.json", File: "door.opus", Path: filepath.Join(dir, "manifest.json")}) {
 		t.Fatalf("door used_in: %+v", door.Meta.UsedIn)
 	}
 	th, err := l.Get(rep.Imported[0].ID)
@@ -178,5 +178,38 @@ func TestExportEncodes(t *testing.T) {
 	}
 	if p := ProbeFile(filepath.Join(dir, "keeper.webp")); p.Width != 40 {
 		t.Fatalf("webp size %+v", p)
+	}
+}
+
+func TestReplaceExports(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	root := fixture(t)
+	l, _, _ := Open(root)
+	dir := game(t, "realms")
+	ctx := context.Background()
+	enc := Encoder{FFmpeg: "ffmpeg", OpusBitrate: "48k", WebPQuality: 80}
+	if _, err := l.Export(ctx, []string{"door.wav"}, ExportOptions{Dir: dir, Pool: "door"}, enc); err != nil {
+		t.Fatal(err)
+	}
+	door, _ := l.Get("door.wav")
+	coin, _ := l.Get("coin.wav")
+	rep, err := l.Replace(ctx, door.ID, coin.ID, true, enc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Exported) != 1 || rep.Exported[0].Files[0].Action != "replaced" || rep.Exported[0].Files[0].File != "door.opus" {
+		t.Fatalf("replace: %+v %+v", rep, rep.Exported)
+	}
+	m := readJSON(t, filepath.Join(dir, "manifest.json"))
+	clips := m["clips"].([]any)
+	if len(clips) != 1 || clips[0].(map[string]any)["id"] != coin.ID || clips[0].(map[string]any)["file"] != "door.opus" {
+		t.Fatalf("manifest: %v", m)
+	}
+	door, _ = l.Get(door.ID)
+	coin, _ = l.Get(coin.ID)
+	if door.Status() != "replaced" || len(door.Meta.UsedIn) != 0 || coin.Status() != "keep" || len(coin.Meta.UsedIn) != 1 || coin.Meta.Group != door.Meta.Group {
+		t.Fatalf("after replace: door %+v coin %+v", door.Meta, coin.Meta)
 	}
 }

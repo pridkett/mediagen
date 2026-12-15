@@ -31,7 +31,9 @@ var libCommand = &command{
 		"  tags                      every tag in use, with counts\n" +
 		"  import MANIFEST           link a game's manifest.json clips to the library\n" +
 		"  export ID... --to DIR     copy items into a game folder (Opus/WebP) and its manifest\n" +
-		"  pack MANIFEST --release R zip the raw takes behind a manifest for a release\n\n" +
+		"  pack MANIFEST --release R zip the raw takes behind a manifest for a release\n" +
+		"  variant ID [--n N]        more takes of an item (paid generation calls)\n" +
+		"  replace OLD NEW           make NEW the take to use; --export swaps it into games\n\n" +
 		"Search words must all appear in the prompt, title, tags, notes or path. `scan` also lists media files " +
 		"without a sidecar and exact duplicates. `add` copies a file from outside the library into it and writes " +
 		"its sidecar. " +
@@ -54,7 +56,7 @@ var libCommand = &command{
 		{"--sort", "ORDER", "search: newest (default), oldest, rating, name, longest, shortest."},
 		{"--limit / --offset", "N", "search: page size (default 20) and start."},
 		{"--previews", "", "search --json: include image previews (base64) in the result."},
-		{"--prompt / --title / --source / --notes", "TEXT", "add: details written to the new sidecar."},
+		{"--title / --source / --notes", "TEXT", "add: details written to the new sidecar (and --prompt)."},
 		{"--subdir", "DIR", "add: folder under the root to copy into (default imported)."},
 		{"--move", "", "add: move the file instead of copying it."},
 		{"--to", "DIR", "export: the game folder (must exist); its manifest.json is created or updated."},
@@ -64,7 +66,13 @@ var libCommand = &command{
 		{"--release", "NAME", "pack: release (and zip) name, e.g. exultimate-ambience-r2."},
 		{"--repo", "OWNER/NAME", "pack: repo holding the release (default library.release.repo)."},
 		{"--out", "DIR", "pack: where to write the zip (default releases/ in the library)."},
-		{"--dry-run", "", "import, export: report what would happen, change nothing."},
+		{"--dry-run", "", "import, export, variant: report what would happen, change nothing."},
+		{"--n", "N", "variant: how many takes (1-10, default 1); each is a paid provider call."},
+		{"--role", "ROLE", "variant: complement (more takes for variety, the default) or replacement (candidates to replace it)."},
+		{"--prompt / --prompt-add", "TEXT", "variant: replace the stored prompt, or add to its end."},
+		{"--set", "KEY=VALUE", "variant: change one field of the stored request (repeatable), e.g. --set duration_seconds=2."},
+		{"--reference", "", "variant: images only; send the original to image_edit as a reference."},
+		{"--export", "", "replace: put the new take into every game manifest that ships the old one."},
 	},
 	Examples: []string{
 		"mediagen lib search door creak --kind sfx --max-seconds 3",
@@ -77,6 +85,9 @@ var libCommand = &command{
 		"mediagen lib import ~/Documents/workspace/exultimate/assets/ambience/manifest.json",
 		"mediagen lib export 5a67 --to ~/Documents/workspace/realms/assets/sfx --pool door",
 		"mediagen lib pack ~/Documents/workspace/realms/assets/sfx/manifest.json --release realms-sfx-r1",
+		"mediagen lib variant 5a67 --n 2 --dry-run",
+		"mediagen lib variant 03ae --reference --prompt \"the same keeper, holding a lantern\"",
+		"mediagen lib replace 5a67 9e1f --export",
 	},
 	SeeAlso: []string{"help library", "help library_search", "config"},
 	Run:     runLib,
@@ -115,10 +126,17 @@ func runLib(ctx context.Context, args []string) error {
 	repo := fs.String("repo", "", "")
 	outDir := fs.String("out", "", "")
 	dry := fs.Bool("dry-run", false, "")
+	n := fs.Int("n", 0, "")
+	role := fs.String("role", "", "")
+	promptAdd := fs.String("prompt-add", "", "")
+	var sets multi
+	fs.Var(&sets, "set", "")
+	reference := fs.Bool("reference", false, "")
+	export := fs.Bool("export", false, "")
 	withValue := map[string]bool{}
 	for _, n := range []string{"root", "kind", "tag", "status", "game", "tool", "model", "group", "min-seconds", "max-seconds",
 		"min-rating", "sort", "limit", "offset", "prompt", "title", "source", "notes", "subdir",
-		"to", "pool", "name", "format", "release", "repo", "out"} {
+		"to", "pool", "name", "format", "release", "repo", "out", "n", "role", "prompt-add", "set"} {
 		withValue[n] = true
 	}
 	// "-tag" removes a tag in `lib tag`; keep those away from the flag parser.
@@ -412,6 +430,76 @@ func runLib(ctx context.Context, args []string) error {
 		fmt.Printf("\nto publish it:\n  %s\n", cyan(r.Upload))
 		return nil
 
+	case "variant", "variants":
+		if len(rest) != 1 {
+			return usageErr("lib variant takes one ID, got %d", len(rest)).
+				Hint("mediagen lib variant 5a67 --n 2 [--role replacement] [--prompt-add \"more distant\"]")
+		}
+		p := map[string]any{"id": rest[0]}
+		if *n != 0 {
+			p["n"] = *n
+		}
+		for k, v := range map[string]string{"role": *role, "prompt": *prompt, "prompt_add": *promptAdd} {
+			if v != "" {
+				p[k] = v
+			}
+		}
+		if len(sets) > 0 {
+			set := map[string]any{}
+			for _, kv := range sets {
+				k, v, ok := strings.Cut(kv, "=")
+				if !ok || k == "" {
+					return usageErr("--set %q is not KEY=VALUE", kv).Hint("example: --set duration_seconds=2")
+				}
+				setPath(set, k, parseValue(v))
+			}
+			p["set"] = set
+		}
+		if *reference {
+			p["reference"] = true
+		}
+		if *dry {
+			p["dry_run"] = true
+		}
+		res, err := call("library_variant", p)
+		if err != nil {
+			return err
+		}
+		if g.json || *dry {
+			return printJSON(res.Data)
+		}
+		r := res.Data.(*library.VariantReport)
+		fmt.Printf("%s %d new %s take(s) of %s via %s, group %s\n", green("✓"), len(r.Items), r.Role, cyan(r.Of), r.Tool, r.Group)
+		for _, it := range r.Items {
+			fmt.Println()
+			printItem(it)
+		}
+		return nil
+
+	case "replace":
+		if len(rest) != 2 {
+			return usageErr("lib replace takes OLD and NEW ids, got %d arguments", len(rest)).
+				Hint("mediagen lib replace 5a67 9e1f [--export]")
+		}
+		res, err := call("library_replace", map[string]any{"old": rest[0], "new": rest[1], "export": *export})
+		if err != nil {
+			return err
+		}
+		if g.json {
+			return printJSON(res.Data)
+		}
+		r := res.Data.(*library.ReplaceReport)
+		fmt.Printf("%s %s replaces %s\n", green("✓"), cyan(r.New), cyan(r.Old))
+		for _, e := range r.Exported {
+			for _, f := range e.Files {
+				fmt.Printf("  %s %s %s\n", green(f.Action), f.Path, dim("("+e.Game+")"))
+			}
+		}
+		for _, u := range r.Pending {
+			fmt.Printf("  %s %s still ships %s %s\n", yellow("note"), u.Game, u.File, dim("(--export swaps it in)"))
+		}
+		return nil
+
 	case "tags":
 		l, _, err := library.Open(env.Config.LibraryRoot)
 		if err != nil {
@@ -432,8 +520,8 @@ func runLib(ctx context.Context, args []string) error {
 		}
 		return nil
 	}
-	e := usageErr("unknown lib subcommand %q", sub).With("subcommands", "scan, search (ls), show, tag, set, add, tags, import, export, pack")
-	if s := tool.Closest(sub, []string{"scan", "search", "show", "tag", "set", "add", "tags", "import", "export", "pack"}); s != "" {
+	e := usageErr("unknown lib subcommand %q", sub).With("subcommands", "scan, search (ls), show, tag, set, add, tags, import, export, pack, variant, replace")
+	if s := tool.Closest(sub, []string{"scan", "search", "show", "tag", "set", "add", "tags", "import", "export", "pack", "variant", "replace"}); s != "" {
 		e.Hint("did you mean `mediagen lib %s`?", s)
 	}
 	return e
