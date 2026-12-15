@@ -185,7 +185,7 @@ the raw takes for a GitHub release and prints the `gh` command to upload it.
 `mediagen help manifests` describes the format.
 
 Agents get the same operations as MCP tools: `library_search`, `library_get`,
-`library_update`, `library_add`, `library_scan`, `library_variant`,
+`library_update`, `library_add`, `library_scan`, `library_loop`, `library_variant`,
 `library_replace`, `library_import_manifest`, `library_export` and
 `library_pack`. Generation tools also take an optional `library` object
 (title, tags, group) that files the output as it is made. Tags, ratings and notes
@@ -204,6 +204,7 @@ lets you keep or reject each take. Keeping one runs the game's own import step.
 mediagen serve                    # then open Plans
 mediagen plan show                # entries and how their takes stand
 mediagen plan generate --dry-run  # what filling the gaps would take, for free
+mediagen plan loops               # find where the music can loop
 mediagen plan sync                # run the import step again
 ```
 

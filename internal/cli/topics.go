@@ -406,7 +406,7 @@ item you can search, tag and reuse, whichever game it was made for.
   $ mediagen lib add ~/Downloads/keeper.png --source chatgpt --prompt "..."
 
 The same operations are MCP tools: library_search, library_get,
-library_update, library_add, library_scan, library_variant,
+library_update, library_add, library_scan, library_loop, library_variant,
 library_replace, and for games library_import_manifest, library_export and
 library_pack (see ` + "`mediagen help manifests`" + `). Each is also a command
 (` + "`mediagen library_search '{\"query\":\"door\"}'`" + `), like the generation tools.
@@ -537,6 +537,7 @@ step when you keep a take.
   $ mediagen plan generate --dry-run        # check every missing request, free
   $ mediagen plan generate --takes 2        # until each entry has 2 usable takes
   $ mediagen plan generate hub town         # only these
+  $ mediagen plan loops                     # find where music takes can loop
   $ mediagen plan sync                      # run the import step for every entry
 
 "--takes N" counts takes that are kept or waiting for review. Rejected ones
@@ -557,7 +558,7 @@ Tell mediagen about a plan in the config file, or pass --plan PATH:
       "kind": "music",                      music, sfx, speech, image or other
       "title": "Music",
       "tool": "music_compose",              the mediagen tool that makes it
-      "start": true,                        takes have a loop start to set
+      "start": true,                        takes loop; mediagen finds where
       "playing": ["music/{id}.opus"],       the files the game has now
       "defaults": {"output_format": "opus_48000_128"},   for every request
       "entries": [{
@@ -579,19 +580,28 @@ joins an entry when its group is set:
 
   $ mediagen lib set 5a67 group=mygame/sfx/door-creak
 
+# Loops
+
+In a group with "start": true, each new take is searched for two moments that
+sound alike, at least 20 seconds apart, so the music can jump from the second
+to the first unnoticed. On the page, "Hear the loop" plays across that jump, and
+"Start loop at ..." moves the beginning to where the player is and finds the end
+again. ` + "`mediagen library_loop`" + ` does the same for any music in the library.
+
 # The import step (on_change)
 
 Without it, put takes in the game with ` + "`mediagen lib export`" + `. With it,
-mediagen runs the command whenever a take's status, rating, start or group
+mediagen runs the command whenever a take's status, rating, loop or group
 changes, whether from the page, the command line or an agent. It runs in the
 plan's folder, one at a time. {id} and {kind} are filled in, and stdin is:
 
   {"game", "kind", "id", "entry": {the entry as written},
-   "takes": [{"id", "path", "sha256", "status", "rating", "start", "seconds",
+   "takes": [{"id", "path", "sha256", "status", "rating", "start", "end", "seconds",
               "prompt", "model", "tool", "created"}]}
 
 It prints one JSON object: {"summary": "...", "used": {"TAKE ID": "FILE"}}.
-"used" says which takes the game now plays. If it fails, or prints
+"start" and "end" are where the loop begins and where it jumps back to the
+beginning; an end of 0 means none is set. "used" says which takes the game now plays. If it fails, or prints
 {"error": "...", "hint": "..."}, the review is undone, so the library and
 the game never disagree.
 

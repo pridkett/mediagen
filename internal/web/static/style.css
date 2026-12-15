@@ -73,6 +73,9 @@ pre { background: var(--card); border: 1px solid var(--line); padding: .6rem; ov
 .plan .take { border-top: 1px dashed var(--line); padding: .45rem 0; }
 .plan .take.reject { opacity: .5; }
 .plan .take.keep { box-shadow: inset 3px 0 0 var(--good); padding-left: .5rem; }
+.plan .loop { margin-top: .35rem; }
+.plan .loop details[open] { flex-basis: 100%; }
+.plan .loop input { width: 6.5rem; }
 .plan .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .plan .seg button { border: 0; border-radius: 0; padding: .2rem .55rem; }
 .plan .seg button.on.candidate { background: #8886; }

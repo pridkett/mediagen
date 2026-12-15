@@ -174,7 +174,7 @@ func init() {
 		Description: "Change an item's library information: title, tags (add, remove or replace), status (candidate, keep, " +
 			"reject, replaced), rating 1-5, notes, kind, source or group. It is written to the item's JSON sidecar; the media " +
 			"file is never touched. Use key:value tags for facets (region:forest, mood:tense, game:realms). When the item is a " +
-			"take in a game's plan, a new status, rating or start also runs that game's import step; the notes say what it did.",
+			"take in a game's plan, a new status, rating, start or end also runs that game's import step; the notes say what it did.",
 		Aliases: []string{"lib_update"},
 		Schema:  updateSchema,
 		Output:  "JSON: the updated item.",
@@ -203,7 +203,42 @@ func init() {
 				s := num(a, "start")
 				p.Start = &s
 			}
+			if a.Has("end") {
+				e := num(a, "end")
+				p.End = &e
+			}
 			it, notes, err := l.Review(ctx, env.Config, a.String("id"), p)
+			if err != nil {
+				return nil, err
+			}
+			return &tool.Result{Data: detail(it), Notes: notes}, nil
+		},
+	})
+
+	tool.Register(&tool.Tool{
+		Name:  "library_loop",
+		Title: "Find where music can loop",
+		Description: "Find two moments in a piece of music that sound alike, at least 20 seconds apart, so a player can jump from " +
+			"the later one back to the earlier one without it being noticed, and save them as the item's start and end. It " +
+			"compares loudness, pitch range and notes, then lines the waveforms up. New music made for a plan gets this " +
+			"automatically. Local and free; needs ffmpeg. For a take in a game's plan it also runs the game's import step.",
+		Aliases: []string{"lib_loop"},
+		Schema:  loopSchema,
+		Output:  "JSON: the item; library.start and library.end are the points, library.loop_match how alike they are (0 to 1).",
+		Examples: []tool.Example{
+			{Title: "Find both points", Args: `{"id":"a896766ee1cc"}`},
+			{Title: "Start at the main theme", Args: `{"id":"a896766ee1cc","from":39.5}`},
+		},
+		Run: func(ctx context.Context, env *tool.Env, a tool.Args) (*tool.Result, error) {
+			l, _, err := open(env)
+			if err != nil {
+				return nil, err
+			}
+			from := -1.0
+			if a.Has("from") {
+				from = num(a, "from")
+			}
+			it, notes, err := l.SetLoop(ctx, env.Config, a.String("id"), from)
 			if err != nil {
 				return nil, err
 			}
