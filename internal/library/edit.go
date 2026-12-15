@@ -23,6 +23,8 @@ type Patch struct {
 	Status     *string  `json:"status,omitempty"`
 	Rating     *int     `json:"rating,omitempty"`
 	Start      *float64 `json:"start,omitempty"`
+	End        *float64 `json:"end,omitempty"`
+	LoopMatch  *float64 `json:"-"` // set with Start and End when mediagen found them
 	Notes      *string  `json:"notes,omitempty"`
 	Source     *string  `json:"source,omitempty"`
 	Group      *string  `json:"group,omitempty"`
@@ -59,6 +61,9 @@ func (p *Patch) Validate() error {
 	if p.Start != nil && *p.Start < 0 {
 		return errs.New(errs.Validation, "start must be 0 or more seconds, got %g", *p.Start)
 	}
+	if p.End != nil && *p.End < 0 {
+		return errs.New(errs.Validation, "end must be 0 or more seconds, got %g", *p.End).Hint("0 clears it")
+	}
 	for _, list := range [][]string{p.Tags, p.AddTags, p.RemoveTags} {
 		for _, t := range list {
 			if err := CheckTag(t); err != nil {
@@ -92,7 +97,20 @@ func (l *Library) Update(ref string, p Patch) (*Item, error) {
 		m.Rating = *p.Rating
 	}
 	if p.Start != nil {
-		m.Start = math.Round(*p.Start*100) / 100
+		m.Start = math.Round(*p.Start*1000) / 1000
+	}
+	if p.End != nil {
+		m.End = math.Round(*p.End*1000) / 1000
+	}
+	if p.Start != nil || p.End != nil {
+		m.LoopMatch = 0
+		if p.LoopMatch != nil {
+			m.LoopMatch = *p.LoopMatch
+		}
+		if m.End > 0 && m.End <= m.Start {
+			return nil, errs.New(errs.Validation, "the loop would end at %g s, before it starts at %g s", m.End, m.Start).
+				Hint("end 0 clears the end")
+		}
 	}
 	if p.Notes != nil {
 		m.Notes = *p.Notes

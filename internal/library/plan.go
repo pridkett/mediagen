@@ -377,7 +377,7 @@ func (p *Plan) change(ctx context.Context, l *Library, kind, id string) (string,
 	items := p.Takes(l, kind, id)
 	for _, it := range items {
 		takes = append(takes, map[string]any{
-			"id": it.ID, "path": it.Path, "sha256": it.SHA256, "status": it.Status(), "rating": it.Meta.Rating, "start": it.Meta.Start,
+			"id": it.ID, "path": it.Path, "sha256": it.SHA256, "status": it.Status(), "rating": it.Meta.Rating, "start": it.Meta.Start, "end": it.Meta.End,
 			"seconds": it.Seconds, "prompt": it.Prompt, "model": it.Model, "tool": it.Tool, "created": it.Created,
 		})
 	}
@@ -494,7 +494,7 @@ func (l *Library) Review(ctx context.Context, cfg *config.Config, ref string, pa
 		return nil, nil, err
 	}
 	after := it.Meta
-	if before.Status == after.Status && before.Rating == after.Rating && before.Start == after.Start && before.Group == after.Group {
+	if before.Status == after.Status && before.Rating == after.Rating && before.Start == after.Start && before.End == after.End && before.Group == after.Group {
 		return it, nil, nil
 	}
 	groups := []string{after.Group}
@@ -578,6 +578,8 @@ type PlanTake struct {
 	Status  string         `json:"status"`
 	Rating  int            `json:"rating"`
 	Start   float64        `json:"start"`
+	End     float64        `json:"end,omitempty"`
+	Match   float64        `json:"loop_match,omitempty"` // set when mediagen chose the loop
 	Created string         `json:"created,omitempty"`
 	File    string         `json:"file,omitempty"` // what the game calls it
 	Request map[string]any `json:"request,omitempty"`
@@ -637,7 +639,7 @@ func (p *Plan) State(l *Library) *PlanState {
 				Seconds: RequestSeconds(req), Request: req, Playing: p.Playing(g, e.ID), Takes: []PlanTake{}}
 			for _, it := range p.Takes(l, g.Kind, e.ID) {
 				t := PlanTake{ID: it.ID, Name: strings.TrimSuffix(filepath.Base(it.Path), filepath.Ext(it.Path)), Number: TakeNumber(it.Path),
-					MIME: it.MIMEType, Seconds: it.Seconds, Status: it.Status(), Rating: it.Meta.Rating, Start: it.Meta.Start, Created: it.Created, Request: it.Request}
+					MIME: it.MIMEType, Seconds: it.Seconds, Status: it.Status(), Rating: it.Meta.Rating, Start: it.Meta.Start, End: it.Meta.End, Match: it.Meta.LoopMatch, Created: it.Created, Request: it.Request}
 				for _, u := range it.Meta.UsedIn {
 					if u.Game == p.Game && u.Manifest == rel {
 						t.File = u.File

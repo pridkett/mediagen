@@ -39,6 +39,7 @@ const busy = () => jobs.filter(j => j.status === "queued" || j.status === "runni
 // One player for the page, so the list can redraw while something plays.
 function play(file, label) {
   if (fresh.delete(freshKey[file])) document.querySelector(`[data-new="${CSS.escape(file)}"]`)?.remove();
+  stopLoop();
   if (current === file && !player.paused) return player.pause();
   if (current !== file) { player.src = file; current = file; byId("now").textContent = label; }
   player.play();
@@ -151,7 +152,7 @@ function drawList() {
   for (const e of shown) seen.add(e.id);
   byId("list").replaceChildren(...(shown.length ? shown.map(e => entry(g, e)) :
     [$("p", { class: "muted" }, "Nothing to show. Choose “show everything”, or generate some takes above.")]));
-  markPlaying();
+  markPlaying(); markLoop(); markFrom();
   drawJobs();
 }
 
@@ -167,7 +168,7 @@ function entry(g, e) {
 }
 
 function take(g, e, t) {
-  const set = changes => attempt(changes.status === "keep" || "start" in changes ? "importing…" : "saving…", async () => {
+  const set = changes => attempt(changes.status === "keep" || "start" in changes || "end" in changes ? "importing…" : "saving…", async () => {
     const r = await call("/api/call/library_update", { id: t.id, ...changes }); await load(); return (r.notes || ["saved"]).join(" "); });
   const file = "/file/" + t.id, label = t.take ? `take ${t.take}` : t.name, image = t.mime_type.startsWith("image/");
   const key = freshKey[file] = `${g.kind}/${e.id}/${t.take}`;
@@ -180,13 +181,96 @@ function take(g, e, t) {
         { candidate: "?", keep: "✓ keep", reject: "✗ reject" }[s]))),
       $("span", { class: "stars" }, [1, 2, 3, 4, 5].map(n => $("button", { class: n <= t.rating ? "on" : "", "aria-label": `${n} star(s)`,
         onclick: () => set({ rating: n === t.rating ? 0 : n }) }, "★"))),
-      g.start && [$("label", { class: "muted", title: "seconds into the take where the loop begins" }, "loop starts at ",
-          $("input", { type: "number", step: "0.01", min: "0", value: t.start, onchange: ev => set({ start: +ev.target.value }) })),
-        $("button", { title: "use the player's position", onclick: () => current === file ? set({ start: player.currentTime }) : say("play this take first, then pause where the loop should begin", true) }, "use playhead")],
       t.file && $("span", { class: "pill" }, "→ " + t.file)),
+    g.start && loopRow(e, t, file, label, set),
     fold(t.id, "settings used" + (t.created ? " · " + t.created.slice(0, 16).replace("T", " ") : ""),
       $("dl", {}, Object.entries(t.request || {}).flatMap(([k, v]) => [$("dt", {}, k), $("dd", {}, typeof v === "object" ? JSON.stringify(v) : String(v))])),
       t.request ? $("button", { onclick: () => { forms[e.id] = { ...t.request }; opened.add("gen " + g.kind + e.id); drawList(); } }, "Use these settings for the next take") : "not recorded"));
+}
+
+const clock = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+
+// Where the music repeats. mediagen finds both points; a person can listen to
+// the jump, or pick another beginning by ear.
+function loopRow(e, t, file, label, set) {
+  const find = from => attempt("finding the loop…", async () => {
+    stopLoop();
+    const r = await call("/api/call/library_loop", from == null ? { id: t.id } : { id: t.id, from }); await load(); return (r.notes || []).join(" "); });
+  const number = (k, title) => $("input", { type: "number", step: "0.001", min: "0", value: t[k] || 0, title, "aria-label": title,
+    onchange: ev => set({ [k]: +ev.target.value }) });
+  return $("div", { class: "row loop" },
+    t.end ? [$("span", {}, `Loops ${clock(t.start)} to ${clock(t.end)}`),
+        $("span", { class: "muted", title: t.loop_match ? `The two points match ${Math.round(t.loop_match * 100)}%. 100% is identical, 0% is as different as two random moments.` : "" },
+          `${Math.round(t.end - t.start)} s, ` + (t.loop_match ? "found automatically" : "set by hand")),
+        $("button", { "data-loop": t.id, title: "Plays the last 5 seconds of the loop, then the jump back to its beginning", onclick: () => hearLoop(t, file, `${e.id} ${label}`) }, "Hear the loop")]
+      : $("span", { class: "muted" }, t.start ? `Loops from ${clock(t.start)}, no end set` : "No loop points"),
+    !t.end && $("button", { onclick: () => find() }, "Find the loop"),
+    $("button", { "data-from": file, hidden: true, title: "Begin the loop where the player is now, and find the best end for it", onclick: () => find(player.currentTime) }),
+    fold("loop " + t.id, "by hand", $("div", { class: "row" }, "from ", number("start", "loop start, seconds"), " to ", number("end", "loop end, seconds (0: none)"), " seconds",
+      t.end > 0 && $("button", { onclick: () => find() }, "Choose for me again"))));
+}
+
+// The button that moves the loop only shows on the take being played.
+function markFrom() {
+  for (const b of document.querySelectorAll("button[data-from]")) {
+    b.hidden = b.dataset.from !== current || !player.currentTime;
+    b.textContent = `Start loop at ${clock(player.currentTime)}`;
+  }
+}
+for (const ev of ["timeupdate", "seeked", "loadstart"]) player.addEventListener(ev, markFrom);
+
+// Plays across the jump as a game would: the end fades into the beginning.
+let sound = null, loopPlaying = null;
+const decoded = { id: "", buffer: null };
+function stopLoop() {
+  if (!loopPlaying) return;
+  for (const n of loopPlaying.nodes) n.stop();
+  clearInterval(loopPlaying.timer);
+  loopPlaying = null;
+  byId("now").textContent = "";
+  markLoop();
+}
+function markLoop() {
+  for (const b of document.querySelectorAll("button[data-loop]")) {
+    const on = loopPlaying?.id === b.dataset.loop;
+    b.classList.toggle("playing", on); b.textContent = on ? "Stop" : "Hear the loop";
+  }
+}
+async function hearLoop(t, file, label) {
+  const again = loopPlaying?.id === t.id;
+  stopLoop();
+  if (again) return;
+  player.pause();
+  sound ||= new AudioContext();
+  const mine = loopPlaying = { id: t.id, nodes: [], timer: 0 };
+  markLoop();
+  try {
+    await sound.resume();
+    if (decoded.id !== t.id) {
+      byId("now").textContent = "loading " + label + "…";
+      const res = await fetch(file);
+      if (!res.ok) throw new Error("could not load the take");
+      decoded.buffer = await sound.decodeAudioData(await res.arrayBuffer()); decoded.id = t.id;
+    }
+  } catch (err) { if (loopPlaying === mine) { stopLoop(); say(err.message, true); } return; }
+  if (loopPlaying !== mine) return;   // stopped, or another was started, while it loaded
+  const lead = Math.min(5, t.end - t.start), fade = 0.25, at = sound.currentTime + 0.1, jump = at + lead;
+  const part = (when, from, length, curve, curveAt) => {
+    const src = sound.createBufferSource(), gain = sound.createGain();
+    src.buffer = decoded.buffer; src.connect(gain).connect(sound.destination);
+    if (curve[0] === 0) gain.gain.setValueAtTime(0, at);
+    gain.gain.setValueCurveAtTime(curve, curveAt, fade);
+    src.start(when, from, length); mine.nodes.push(src);
+    return src;
+  };
+  const arc = fn => Float32Array.from({ length: 33 }, (_, i) => fn(Math.PI / 2 * i / 32));
+  const out = arc(Math.cos), into = arc(Math.sin); into[0] = 0;
+  part(at, t.end - lead, lead + fade, out, jump);
+  part(jump, t.start, 6, into, jump).onended = () => loopPlaying === mine && stopLoop();
+  mine.timer = setInterval(() => {
+    const left = jump - sound.currentTime;
+    byId("now").textContent = `${label}: ` + (left > 0 ? `jumps back in ${Math.ceil(left)}…` : "now back at the beginning of the loop");
+  }, 100);
 }
 
 // The form is the request itself, so any field mediagen takes can be in it.
@@ -222,7 +306,7 @@ async function poll() {
     else if (changed.length || !polled) typing() ? drawTabs() : draw();
     drawJobs();
     if (failed.length) say(`${failed.at(-1).id} take ${failed.at(-1).take} failed`, true);
-    else if (done.length) say(`✓ ${done.map(j => `${j.id} take ${j.take}`).join(", ")} ready`);
+    else if (done.length) say(`✓ ${done.map(j => `${j.id} take ${j.take}`).join(", ")} ready` + done.filter(j => j.note).map(j => `. ${j.id}: ${j.note}`).join(""));
     polled = true;
     if (!byId("queue").contains(document.activeElement) || document.activeElement.tagName !== "INPUT") drawQueue();
   } catch (err) { say("mediagen is not answering: " + err.message, true); }

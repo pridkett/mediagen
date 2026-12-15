@@ -3,11 +3,13 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/pridkett/mediagen/internal/audio"
 	"github.com/pridkett/mediagen/internal/config"
 	"github.com/pridkett/mediagen/internal/errs"
 	"github.com/pridkett/mediagen/internal/library"
@@ -17,19 +19,20 @@ import (
 var planCommand = &command{
 	Name:    "plan",
 	Summary: "See what media a game still needs, and generate the gaps",
-	Usage:   "mediagen plan [list | show | generate | sync] [IDS...] [--game NAME] [--plan PATH] [--json]",
+	Usage:   "mediagen plan [list | show | generate | loops | sync] [IDS...] [--game NAME] [--plan PATH] [--json]",
 	Details: "A plan is a game's list of the media it needs (`mediagen help plans` explains the file). " +
 		"`mediagen serve` has a page for each plan, for listening and choosing.\n\n" +
 		"Subcommands:\n" +
 		"  list               the plans that are set up (the default)\n" +
 		"  show [IDS]         entries and how their takes stand\n" +
 		"  generate [IDS]     make takes until every entry has --takes usable ones (paid calls)\n" +
+		"  loops [IDS]        find where music takes can loop, for those without loop points\n" +
 		"  sync [IDS]         run the game's import step again for entries that have takes\n\n" +
-		"Judge a take with `mediagen lib set ID status=keep rating=4 start=8.2`.",
+		"Judge a take with `mediagen lib set ID status=keep rating=4`.",
 	Flags: []flagDoc{
 		{"--game", "NAME", "Which plan; not needed when there is only one."},
 		{"--plan", "PATH", "Use this plan file instead of the ones in library.plans."},
-		{"--kind", "KIND", "show, generate, sync: only this group, such as music or sfx."},
+		{"--kind", "KIND", "show, generate, loops, sync: only this group, such as music or sfx."},
 		{"--takes", "N", "generate: usable takes each entry should have (default 1, at most 10)."},
 		{"--workers", "N", "generate: requests at once (default 2)."},
 		{"--dry-run", "", "generate: check every request and report the amount, without sending anything."},
@@ -94,8 +97,8 @@ func runPlan(ctx context.Context, args []string) error {
 		}
 		return listPlans(env)
 	}
-	if sub != "show" && sub != "generate" && sub != "sync" {
-		return usageErr("plan has no subcommand %q", sub).Hint("subcommands: list, show, generate, sync")
+	if sub != "show" && sub != "generate" && sub != "loops" && sub != "sync" {
+		return usageErr("plan has no subcommand %q", sub).Hint("subcommands: list, show, generate, loops, sync")
 	}
 	p, err := library.FindPlan(env.Config, *game)
 	if err != nil {
@@ -124,6 +127,8 @@ func runPlan(ctx context.Context, args []string) error {
 	switch sub {
 	case "show":
 		return showPlan(p, l, wanted)
+	case "loops":
+		return loopPlan(ctx, env, p, l, wanted)
 	case "sync":
 		return syncPlan(ctx, p, l, wanted, len(ids) > 0)
 	}
@@ -223,6 +228,43 @@ func syncPlan(ctx context.Context, p *library.Plan, l *library.Library, wanted f
 	return nil
 }
 
+// loopPlan finds loop points for every usable take that has none.
+func loopPlan(ctx context.Context, env *tool.Env, p *library.Plan, l *library.Library, wanted func(*library.PlanGroup, *library.PlanEntry) bool) error {
+	done := []map[string]any{}
+	for _, pg := range p.Groups {
+		for _, e := range pg.Entries {
+			if !pg.Start || !wanted(pg, e) {
+				continue
+			}
+			for _, take := range p.Takes(l, pg.Kind, e.ID) {
+				if !library.Usable(take) || take.Meta.Start > 0 || take.Meta.End > 0 {
+					continue
+				}
+				name := e.ID + " " + strings.TrimSuffix(filepath.Base(take.Path), filepath.Ext(take.Path))
+				it, notes, err := l.SetLoop(ctx, env.Config, take.ID, -1)
+				if errors.Is(err, audio.ErrNoLoop) {
+					if !g.json {
+						fmt.Printf("%s %s: %s\n", yellow("-"), name, audio.ErrNoLoop.Message)
+					}
+					continue
+				}
+				if err != nil {
+					return errs.As(err).With("take", name).With("done_before_it", len(done))
+				}
+				done = append(done, map[string]any{"kind": pg.Kind, "id": e.ID, "take": it.ID, "start": it.Meta.Start, "end": it.Meta.End, "match": it.Meta.LoopMatch})
+				if !g.json {
+					fmt.Printf("%s %s %s\n", green("✓"), name, strings.Join(notes, "; "))
+				}
+			}
+		}
+	}
+	if g.json {
+		return printJSON(map[string]any{"loops": done})
+	}
+	fmt.Printf("%d take(s) given loop points\n", len(done))
+	return nil
+}
+
 func fillPlan(ctx context.Context, env *tool.Env, p *library.Plan, todo []library.Missing, workers int, dry bool) error {
 	n, seconds := 0, 0.0
 	for _, m := range todo {
@@ -256,6 +298,9 @@ func fillPlan(ctx context.Context, env *tool.Env, p *library.Plan, todo []librar
 		q.Finished = func(j library.TakeJob) {
 			if j.Status == "done" {
 				fmt.Printf("%s %s take %d %s\n", green("✓"), j.ID, j.Take, dim(strconv.Itoa(int(j.Seconds))+" s"))
+				if j.Note != "" {
+					fmt.Printf("  %s %s\n", yellow("note"), j.Note)
+				}
 			} else {
 				fmt.Printf("%s %s take %d: %s\n", red("✗"), j.ID, j.Take, j.Error)
 			}

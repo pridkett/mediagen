@@ -54,7 +54,9 @@ type Meta struct {
 	Tags      []string `json:"tags,omitempty"`
 	Status    string   `json:"status,omitempty"`
 	Rating    int      `json:"rating,omitempty"`
-	Start     float64  `json:"start,omitempty"` // seconds in, where a loop or sound begins
+	Start     float64  `json:"start,omitempty"`      // seconds in, where a loop or sound begins
+	End       float64  `json:"end,omitempty"`        // where a loop jumps back to Start; 0 = not set
+	LoopMatch float64  `json:"loop_match,omitempty"` // how alike the two are, when mediagen chose them
 	Notes     string   `json:"notes,omitempty"`
 	Source    string   `json:"source,omitempty"`
 	Group     string   `json:"group,omitempty"`

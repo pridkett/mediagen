@@ -3,11 +3,13 @@ package library
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/pridkett/mediagen/internal/audio"
 	"github.com/pridkett/mediagen/internal/errs"
 	"github.com/pridkett/mediagen/internal/tool"
 )
@@ -23,6 +25,7 @@ type TakeJob struct {
 	Seconds int     `json:"seconds"`
 	Error   string  `json:"error,omitempty"`
 	Hint    string  `json:"hint,omitempty"`
+	Note    string  `json:"note,omitempty"`
 	Audio   float64 `json:"-"`
 
 	plan              *Plan
@@ -201,7 +204,11 @@ func (q *Queue) make(ctx context.Context, j *TakeJob) error {
 		return err
 	}
 	for try := 0; ; try++ {
-		_, err = j.tool.Call(ctx, env, raw)
+		var res *tool.Result
+		res, err = j.tool.Call(ctx, env, raw)
+		if err == nil {
+			q.findLoop(ctx, j, res)
+		}
 		if err == nil || try == len(q.waits) {
 			return err
 		}
@@ -218,6 +225,23 @@ func (q *Queue) make(ctx context.Context, j *TakeJob) error {
 		}
 		q.mu.Lock()
 		j.Hint = ""
+		q.mu.Unlock()
+	}
+}
+
+// findLoop gives a new take its loop points. The take is good without them,
+// so a failure is only mentioned.
+func (q *Queue) findLoop(ctx context.Context, j *TakeJob, res *tool.Result) {
+	if g, _, err := j.plan.Find(j.Kind, j.ID); err != nil || !g.Start || len(res.Files) == 0 {
+		return
+	}
+	l, _, err := Open(q.root)
+	if err == nil {
+		_, _, err = l.SetLoop(ctx, q.env.Config, res.Files[0].Path, -1)
+	}
+	if err != nil && !errors.Is(err, audio.ErrNoLoop) {
+		q.mu.Lock()
+		j.Note = "no loop points: " + errs.As(err).Message
 		q.mu.Unlock()
 	}
 }
