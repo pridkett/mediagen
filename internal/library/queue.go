@@ -179,6 +179,7 @@ func (q *Queue) run(ctx context.Context, j *TakeJob) {
 		j.Status = "done"
 	}
 	done := *j
+	done.Seconds = int(j.finished.Sub(j.started).Seconds())
 	q.mu.Unlock()
 	if stop {
 		q.Cancel("", "stopped after a failure that would fail every take")
