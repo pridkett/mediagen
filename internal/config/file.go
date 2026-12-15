@@ -97,6 +97,14 @@ func readFile(path string) (*File, error) {
 			unknown = append(unknown, key)
 			continue
 		}
+		if list, ok := val.([]any); ok { // lists (allowed_users) become comma-separated
+			parts := make([]string, 0, len(list))
+			for _, x := range list {
+				parts = append(parts, strings.TrimSpace(fmt.Sprint(x)))
+			}
+			f.Values[key] = strings.Join(parts, ",")
+			continue
+		}
 		f.Values[key] = strings.TrimSpace(fmt.Sprint(val))
 	}
 	if len(unknown) > 0 {
@@ -200,6 +208,20 @@ mode = %q
 
 [library.release] # "mediagen lib pack": where raw-take zips are published
 # repo = "OWNER/NAME"
+
+[web]             # "mediagen serve": the library's web page, /api and /mcp over HTTP
+# listen = "127.0.0.1:8370"
+# auth = "none"                 # none | header (a login proxy in front) | oidc
+# user_header = "X-Forwarded-Email"
+# allowed_users = ["you@example.com"]
+# mcp_token = "..."             # bearer token for /mcp and /api (agents without a browser)
+# session_secret = "..."        # oidc: signs the login cookie; random per start if unset
+
+[web.oidc]
+# issuer = "https://id.example.com"
+# client_id = "mediagen"
+# client_secret = "..."
+# redirect_url = "https://media.example.com/auth/callback"
 
 [models]          # default model per tool; provider ids in direct mode, aliases in proxy mode
 # image = "gpt-image-2.6-sunburst"

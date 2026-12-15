@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · mediagen</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header>
+  <a class="home" href="/">mediagen</a>
+  <nav><a href="/">Library</a> <a href="/games">Games</a> <a href="/tags">Tags</a></nav>
+  <form class="search" action="/" method="get">
+    <input type="search" name="q" value="{{.Q.Get "q"}}" placeholder="Search prompts, titles, tags" aria-label="Search">
+  </form>
+  {{if .Logout}}<form method="post" action="/auth/logout" class="who"><span>{{.User}}</span> <button>Sign out</button></form>{{end}}
+</header>
+<main>
+{{if .Flash}}<p class="flash">{{.Flash}}</p>{{end}}
+{{if .Error}}
+  <div class="error">
+    <h2>{{.Error.Message}}</h2>
+    {{range .Error.Hints}}<p>{{.}}</p>{{end}}
+  </div>
+{{else}}{{template "content" .}}{{end}}
+</main>
+<footer>{{.Root}} · mediagen {{.Version}}</footer>
+</body>
+</html>

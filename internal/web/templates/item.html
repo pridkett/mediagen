@@ -1,0 +1,86 @@
+{{define "content"}}
+{{$it := .Data.Item}}
+<article class="item">
+  <div class="show">
+    {{if isImage $it.MIMEType}}<a href="/file/{{$it.ID}}"><img src="/file/{{$it.ID}}" alt=""></a>{{end}}
+    {{if isAudio $it.MIMEType}}<audio controls src="/file/{{$it.ID}}"></audio>{{end}}
+    <p><a href="/file/{{$it.ID}}?download=1">Download {{base $it.Path}}</a></p>
+  </div>
+  <div class="about">
+    <h1>{{if $it.Meta.Title}}{{$it.Meta.Title}}{{else}}{{base $it.Path}}{{end}}</h1>
+    <table class="facts">
+      <tr><th>id</th><td><code>{{$it.ID}}</code></td></tr>
+      <tr><th>kind</th><td>{{$it.Kind}}</td></tr>
+      <tr><th>status</th><td>{{$it.Status}}{{if $it.Meta.Rating}} · {{stars $it.Meta.Rating}}{{end}}</td></tr>
+      {{if $it.Seconds}}<tr><th>length</th><td>{{seconds $it.Seconds}}</td></tr>{{end}}
+      {{if $it.Width}}<tr><th>size</th><td>{{$it.Width}}×{{$it.Height}}</td></tr>{{end}}
+      <tr><th>file</th><td><code>{{$it.Path}}</code></td></tr>
+      {{if $it.Tool}}<tr><th>made by</th><td>{{$it.Tool}}{{if $it.Model}}, {{$it.Model}}{{end}}</td></tr>{{end}}
+      {{if $it.Created}}<tr><th>created</th><td>{{$it.Created}}</td></tr>{{end}}
+      {{if $it.Meta.Source}}<tr><th>source</th><td>{{$it.Meta.Source}}</td></tr>{{end}}
+      {{if $it.Meta.VariantOf}}<tr><th>variant</th><td>{{$it.Meta.Role}} of <a href="/item/{{$it.Meta.VariantOf}}">{{$it.Meta.VariantOf}}</a></td></tr>{{end}}
+      {{range $it.Meta.UsedIn}}<tr><th>used in</th><td>{{.Game}} <code>{{.Manifest}}</code> as {{.File}}</td></tr>{{end}}
+    </table>
+    {{if $it.Prompt}}<h2>Prompt</h2><p class="prompt-full">{{$it.Prompt}}</p>{{end}}
+    {{if .Data.Request}}<details><summary>Request</summary><pre>{{.Data.Request}}</pre></details>{{end}}
+    {{if .Data.Response}}<details><summary>Provider metadata</summary><pre>{{.Data.Response}}</pre></details>{{end}}
+  </div>
+</article>
+
+<section class="forms">
+<form method="post" action="/item/{{$it.ID}}" class="box">
+  <h2>Details</h2>
+  <label>Title <input name="title" value="{{$it.Meta.Title}}"></label>
+  <label>Tags <input name="tags" value="{{join $it.Meta.Tags ", "}}" placeholder="door, scene:tavern"></label>
+  <label>Status <select name="status">{{range .Data.Statuses}}<option {{if eq . $it.Status}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <label>Rating <select name="rating"><option value="0">none</option>{{range seq 5}}<option value="{{.}}" {{if eq . $it.Meta.Rating}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <label>Kind <select name="kind">{{range .Data.Kinds}}<option {{if eq . $it.Kind}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <label>Notes <textarea name="notes" rows="3">{{$it.Meta.Notes}}</textarea></label>
+  <button>Save</button>
+</form>
+
+<form method="post" action="/item/{{$it.ID}}/variant" class="box">
+  <h2>More takes</h2>
+  <p class="hint">Runs the request above again. Each take is a paid generation.</p>
+  <label>How many <input type="number" name="n" value="1" min="1" max="10"></label>
+  <label>For <select name="role"><option value="complement">variety, beside this one</option><option value="replacement">replacing this one</option></select></label>
+  {{if not .Data.Request}}<label>Prompt <input name="prompt" value="{{$it.Prompt}}" required placeholder="no stored request: describe what to make"></label>{{end}}
+  <label>Add to the prompt <input name="prompt_add" placeholder="more distant, softer"></label>
+  {{if isImage $it.MIMEType}}<label><input type="checkbox" name="reference" value="1"> use this image as a reference</label>{{end}}
+  <button>Generate</button>
+</form>
+
+<form method="post" action="/item/{{$it.ID}}/export" class="box">
+  <h2>Put it in a game</h2>
+  <p class="hint">Copies it (as Opus or WebP) into a game folder and adds it to that folder's manifest.json.</p>
+  <label>Game folder <input name="dir" required placeholder="~/Documents/workspace/realms/assets/sfx"></label>
+  <label>Pool <input name="pool" placeholder="optional, e.g. tavern"></label>
+  <label>Format <select name="format"><option value="auto">Opus / WebP</option><option value="keep">as it is</option></select></label>
+  <button>Export</button>
+</form>
+
+{{if $it.Meta.VariantOf}}
+<form method="post" action="/item/{{$it.ID}}/replace" class="box">
+  <h2>Use this take instead</h2>
+  <input type="hidden" name="old" value="{{$it.Meta.VariantOf}}">
+  <p class="hint">Marks <a href="/item/{{$it.Meta.VariantOf}}">{{$it.Meta.VariantOf}}</a> replaced and keeps this one.</p>
+  <label><input type="checkbox" name="export" value="1" checked> also swap it into every game that ships the old one</label>
+  <button>Replace</button>
+</form>
+{{end}}
+</section>
+
+{{if .Data.Group}}
+<h2>Takes in this group <a class="small" href="/group/{{$it.Meta.Group}}">{{$it.Meta.Group}}</a></h2>
+<ul class="grid">
+{{range .Data.Group}}
+  <li class="card status-{{.Status}}{{if eq .ID $it.ID}} current{{end}}" data-id="{{.ID}}" tabindex="0">
+    <a class="media" href="/item/{{.ID}}">{{if isImage .MIMEType}}<img src="/thumb/{{.ID}}" alt="" loading="lazy">{{else}}<span class="kind">{{.Kind}}</span>{{end}}</a>
+    {{if isAudio .MIMEType}}<audio controls preload="none" src="/file/{{.ID}}"></audio>{{end}}
+    <a class="name" href="/item/{{.ID}}">{{base .Path}}</a>
+    <span class="meta">{{.Status}}{{if .Meta.Role}} · {{.Meta.Role}}{{end}}{{if .Seconds}} · {{seconds .Seconds}}{{end}}</span>
+  </li>
+{{end}}
+</ul>
+{{end}}
+{{end}}

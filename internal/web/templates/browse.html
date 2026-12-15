@@ -1,0 +1,33 @@
+{{define "content"}}
+{{$q := .Q}}
+<form class="filters" method="get" action="/">
+  <input type="hidden" name="q" value="{{$q.Get "q"}}">
+  <label>Kind <select name="kind"><option value="">all</option>{{range .Data.Kinds}}<option {{if eq . ($q.Get "kind")}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <label>Status <select name="status"><option value="">usable</option>{{range .Data.Status}}<option {{if eq . ($q.Get "status")}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <label>Tag <input name="tag" value="{{$q.Get "tag"}}" size="14"></label>
+  <label>Game <input name="game" value="{{$q.Get "game"}}" size="10"></label>
+  <label><input type="checkbox" name="unused" value="1" {{if eq ($q.Get "unused") "1"}}checked{{end}}> unused</label>
+  <label>Sort <select name="sort">{{range .Data.Sorts}}<option {{if eq . ($q.Get "sort")}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <button>Filter</button>
+  {{if $q.Get "group"}}<input type="hidden" name="group" value="{{$q.Get "group"}}"><span class="pill">group {{$q.Get "group"}}</span>{{end}}
+</form>
+<p class="count">{{if .Data.Shown}}{{.Data.Shown}}{{else}}Nothing matched. Try fewer words, or status "any".{{end}}
+  <span class="keys">j/k move · space plays · y keep · x reject · enter opens</span></p>
+<ul class="grid">
+{{range .Data.Items}}
+  <li class="card status-{{.Status}}" data-id="{{.ID}}" tabindex="0">
+    <a class="media" href="/item/{{.ID}}">
+    {{if isImage .MIMEType}}<img src="/thumb/{{.ID}}" alt="" loading="lazy">
+    {{else}}<span class="kind">{{.Kind}}</span>{{end}}
+    </a>
+    {{if isAudio .MIMEType}}<audio controls preload="none" src="/file/{{.ID}}"></audio>{{end}}
+    <a class="name" href="/item/{{.ID}}">{{if .Meta.Title}}{{.Meta.Title}}{{else}}{{base .Path}}{{end}}</a>
+    <span class="meta">{{.Kind}}{{if .Seconds}} · {{seconds .Seconds}}{{end}}{{if .Width}} · {{.Width}}×{{.Height}}{{end}}{{if ne .Status "candidate"}} · <b class="st">{{.Status}}</b>{{end}}{{if .Meta.Rating}} · {{stars .Meta.Rating}}{{end}}</span>
+    {{if .Prompt}}<span class="prompt">{{.Prompt}}</span>{{end}}
+    {{if .Meta.Tags}}<span class="tags">{{range .Meta.Tags}}<a href="/?tag={{.}}">{{.}}</a> {{end}}</span>{{end}}
+    {{with .Games}}<span class="games">used in {{join . ", "}}</span>{{end}}
+  </li>
+{{end}}
+</ul>
+<p class="pager">{{if .Data.Prev}}<a href="{{.Data.Prev}}">← newer</a>{{end}} {{if .Data.Next}}<a href="{{.Data.Next}}">more →</a>{{end}}</p>
+{{end}}

@@ -193,6 +193,29 @@ are written into a `library` block in the item's sidecar; media files are never
 changed. The folder is `library.root` in the config (default `output_dir`).
 `mediagen help library` has the details.
 
+### The web page
+
+```sh
+mediagen serve                    # http://127.0.0.1:8370
+```
+
+One server gives the library a page (browse, search, play, tag, rate, make
+more takes, export into a game), a JSON API (`POST /api/call/TOOL` runs any
+tool with its JSON arguments) and the MCP server over HTTP at `/mcp`, so an
+agent on another machine can use it too:
+
+```sh
+claude mcp add --transport http mediagen http://localhost:8370/mcp
+curl -s localhost:8370/api/call/library_search -d '{"query":"door"}'
+```
+
+There is no login by default, and it listens on this machine only. `web.auth`
+can be `header` (trust a login proxy such as oauth2-proxy in front) or `oidc`
+(mediagen does the OAuth login itself), with `web.allowed_users`;
+`web.mcp_token` lets agents in with a bearer token. The `Dockerfile` builds a
+small distroless image, or one with ffmpeg (`--target ffmpeg`) for exports.
+`mediagen help web` covers the settings.
+
 ## Adding a provider
 
 See [docs/PROVIDERS.md](docs/PROVIDERS.md). In short: a provider is a package

@@ -1,0 +1,5 @@
+{{define "content"}}
+<h1>Tags</h1>
+{{if not .Data}}<p>No tags yet.</p>{{end}}
+<p class="tagcloud">{{range .Data}}<a href="/?tag={{.Tag}}">{{.Tag}} <small>{{.Count}}</small></a> {{end}}</p>
+{{end}}

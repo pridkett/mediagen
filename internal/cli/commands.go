@@ -165,6 +165,7 @@ func init() {
 			},
 		},
 		libCommand,
+		serveCommand,
 		{
 			Name: "version", Summary: "Print the version",
 			Usage: "mediagen version [--json]",
