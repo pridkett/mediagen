@@ -164,6 +164,7 @@ func init() {
 				return mcpserver.Serve(ctx, env, g.version)
 			},
 		},
+		libCommand,
 		{
 			Name: "version", Summary: "Print the version",
 			Usage: "mediagen version [--json]",
@@ -356,6 +357,8 @@ func runConfig(ctx context.Context, args []string) error {
 		switch v.Name {
 		case "MEDIAGEN_OUTPUT_DIR":
 			val = cfg.OutputDir
+		case "MEDIAGEN_LIBRARY_ROOT":
+			val = cfg.LibraryRoot
 		case "MEDIAGEN_PROXY_URL":
 			val = cfg.ProxyURL
 		case "MEDIAGEN_OPENAI_BASE_URL":

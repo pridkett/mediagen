@@ -98,12 +98,17 @@ func printJSON(v any) error {
 	return nil
 }
 
-// wrap word-wraps s to width, indenting continuation lines.
+// wrap word-wraps s to width, indenting continuation lines. Lines that start
+// with two spaces are preformatted (tables, command lists) and kept as they are.
 func wrap(s string, width int, indent string) string {
 	var b strings.Builder
 	for pi, para := range strings.Split(s, "\n") {
 		if pi > 0 {
 			b.WriteString("\n" + indent)
+		}
+		if strings.HasPrefix(para, "  ") {
+			b.WriteString(para)
+			continue
 		}
 		col := 0
 		for _, w := range strings.Fields(para) {

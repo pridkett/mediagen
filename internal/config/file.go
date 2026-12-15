@@ -190,6 +190,9 @@ mode = %q
 # key = "..."
 # key_file = "~/.config/mediagen/proxy.key"
 
+[library]         # the media library ("mediagen lib" and the library_* tools)
+# root = "~/mediagen"   # default: output_dir, so everything generated is in it
+
 [models]          # default model per tool; provider ids in direct mode, aliases in proxy mode
 # image = "gpt-image-2.6-sunburst"
 # music = "music_v2"

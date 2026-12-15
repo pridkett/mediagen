@@ -15,6 +15,7 @@ speaks MCP) and you at the shell the same media generation tools:
 | `list_voices` | `voices` | search your ElevenLabs voices for a `voice_id` (`/v2/voices`) |
 | `list_models` | `models` | models available to you, and each tool's default |
 | `check_connection` | `check` | the same step-by-step test as `mediagen doctor` |
+| `library_search`, `library_get`, `library_update`, `library_add`, `library_scan` | `lib` | the media library: everything made earlier, local ([below](#the-media-library)) |
 
 By default mediagen calls OpenAI and ElevenLabs directly with your own keys.
 Proxy mode sends everything through a
@@ -149,6 +150,27 @@ prompt). `-p` merges inline JSON on top, `--set key=value` sets one field (value
 parse as JSON when they can; dotted keys nest), `--model` picks the model, and
 `--dry-run` validates and shows the request without sending it
 (`mediagen help payloads`).
+
+## The media library
+
+Everything mediagen makes is kept in the output folder with a JSON sidecar
+that records how it was made. `mediagen lib` searches that folder, so a sound
+or song made for one game can be found and reused in another:
+
+```sh
+mediagen lib search door creak --kind sfx --max-seconds 3
+mediagen lib show 5a67bf40cc96                 # prompt, model, tags, where it's used
+mediagen lib tag 5a67 door scene:tavern        # tags; -tag removes one
+mediagen lib set 5a67 status=keep rating=4     # candidate, keep, reject, replaced
+mediagen lib add ~/Downloads/keeper.png --source chatgpt --prompt "lighthouse keeper"
+mediagen lib scan                              # what changed; files without a sidecar
+```
+
+Agents get the same operations as MCP tools: `library_search`, `library_get`,
+`library_update`, `library_add` and `library_scan`. Tags, ratings and notes
+are written into a `library` block in the item's sidecar; media files are never
+changed. The folder is `library.root` in the config (default `output_dir`).
+`mediagen help library` has the details.
 
 ## Adding a provider
 

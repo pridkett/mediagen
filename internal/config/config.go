@@ -57,6 +57,7 @@ var Vars = []Var{
 	{Name: "MEDIAGEN_PROXY_KEY", Key: "proxy.key", Description: "Proxy app key, sent as a Bearer token (proxy mode)", Secret: true},
 	{Name: "MEDIAGEN_PROXY_KEY_FILE", Key: "proxy.key_file", Description: "File holding the proxy app key, used when key is not set"},
 	{Name: "MEDIAGEN_OUTPUT_DIR", Key: "output_dir", Description: "Where generated files are written", Default: "~/mediagen"},
+	{Name: "MEDIAGEN_LIBRARY_ROOT", Key: "library.root", Description: "The media library folder that `mediagen lib` and the library_* tools search (default: the output directory, so everything generated is in it)"},
 	{Name: "MEDIAGEN_TIMEOUT", Key: "timeout", Description: "Per-request timeout (Go duration)", Default: "10m"},
 	{Name: "MEDIAGEN_IMAGE_MODEL", Key: "models.image", Description: "Default model for image tools (OpenAI model id, or proxy alias in proxy mode)"},
 	{Name: "MEDIAGEN_MUSIC_MODEL", Key: "models.music", Description: "Default model for music_compose (ElevenLabs model_id, or proxy alias)"},
@@ -84,6 +85,7 @@ type Config struct {
 	OpenAIURL     string
 	ElevenLabsURL string
 	OutputDir     string
+	LibraryRoot   string
 	Timeout       time.Duration
 }
 
@@ -133,6 +135,10 @@ func Load() (*Config, error) {
 		out = "~/mediagen"
 	}
 	c.OutputDir = ExpandHome(out)
+	c.LibraryRoot = c.OutputDir
+	if r := Raw("MEDIAGEN_LIBRARY_ROOT"); r != "" {
+		c.LibraryRoot = ExpandHome(r)
+	}
 	c.Timeout = 10 * time.Minute
 	if t := Raw("MEDIAGEN_TIMEOUT"); t != "" {
 		d, err := time.ParseDuration(t)

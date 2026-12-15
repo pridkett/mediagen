@@ -42,6 +42,7 @@ func init() {
 		{"payloads", "How to pass arguments: files, stdin, inline JSON, -p, --set", payloadsText},
 		{"output", "Where files go, naming, sidecars, previews, the JSON result", outputText},
 		{"models", "How the model for each tool is chosen", modelsText},
+		{"library", "The media library: finding, tagging and reusing media made earlier", libraryText},
 		{"errors", "Error kinds, exit codes and JSON errors", errorsText()},
 	}
 }
@@ -388,6 +389,54 @@ Over MCP the same summary is returned, plus a 512px preview of each image.
 
 Audio formats follow output_format: mp3 (.mp3), opus (.opus, Ogg container),
 wav (.wav), pcm (raw 16-bit little-endian mono, .pcm), ulaw/alaw (.ulaw/.alaw).`
+
+const libraryText = `# The media library
+
+Everything mediagen makes lands in the output folder with a .json sidecar
+next to it. The library is that folder: every media file with a sidecar is an
+item you can search, tag and reuse, whichever game it was made for.
+
+  $ mediagen lib search door creak --kind sfx     # find it
+  $ mediagen lib show 5a67bf40cc96                # prompt, model, tags, where used
+  $ mediagen lib tag 5a67 door region:tavern      # tag it
+  $ mediagen lib set 5a67 status=keep rating=4    # judge it
+  $ mediagen lib add ~/Downloads/keeper.png --source chatgpt --prompt "..."
+
+The same operations are MCP tools: library_search, library_get,
+library_update, library_add, library_scan. Each is also a command
+(` + "`mediagen library_search '{\"query\":\"door\"}'`" + `), like the generation tools.
+
+# Where it is
+
+library.root in the config file, or MEDIAGEN_LIBRARY_ROOT. The default is
+output_dir (~/mediagen), so everything generated so far is already in it.
+` + "`mediagen lib --root DIR`" + ` uses another folder for one run.
+
+# Items
+
+An item's id is the first 12 hex digits of the file's SHA-256, so it stays
+the same when the file is moved or renamed. Commands take the id, a unique
+prefix of 4 or more characters, the file name, or its path.
+
+kind     image, music, sfx, speech or other; taken from the tool that made it
+status   candidate (new), keep, reject, replaced; search hides reject and
+         replaced unless --status is given (--status any shows everything)
+rating   1 to 5
+tags     free text; use key:value for facets (region:forest, scene:tavern)
+
+What you add is stored in a "library" block inside the item's sidecar. The
+rest of the sidecar and the media file itself are never changed, so the
+folder stays plain files that can be copied, synced or backed up.
+
+A file with no sidecar is not an item; ` + "`mediagen lib scan`" + ` lists them and
+` + "`mediagen lib add FILE`" + ` brings one in. A file from outside the library is
+copied under imported/ (or --subdir) first.
+
+# The index
+
+<root>/.mediagen/index.json caches what was read, so only new or changed
+files are hashed again. Every library command refreshes it first. It is safe
+to delete; the next command rebuilds it from the sidecars.`
 
 const modelsText = `# Models
 

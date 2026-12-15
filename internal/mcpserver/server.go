@@ -26,6 +26,8 @@ a JSON sidecar recording the request, provider metadata, and (for images) a smal
 Call list_models to see the models available and which each tool uses by default, and list_voices
 to find a voice_id for speech. Use output_subdir and
 output_name to organise files. Errors explain the cause and how to fix it; read the "how to fix" lines. If calls fail with config, auth or network errors, call check_connection.
+Everything made earlier, for any game, is in a media library: before generating a sound, song or picture,
+library_search may find one that already fits; library_get shows how it was made; library_update tags and rates it.
 The same tools exist as a CLI: run "mediagen help" for the full manual.`
 
 // New builds a server with every registered tool.
@@ -47,7 +49,7 @@ func New(env *tool.Env, version string) *mcp.Server {
 
 	for _, t := range tool.All() {
 		t := t
-		openWorld := true
+		openWorld := t.Provider != "" // local tools (the library) touch only this machine
 		destructive := false
 		s.AddTool(&mcp.Tool{
 			Name:        t.Name,
