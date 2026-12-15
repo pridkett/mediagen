@@ -472,3 +472,19 @@ func writeAtomic(path string, data []byte) error {
 	}
 	return nil
 }
+
+// duplicateOf returns the id of the item a file is an exact copy of, or "".
+func (l *Library) duplicateOf(path string) string {
+	rel, err := filepath.Rel(l.Root, path)
+	if err != nil {
+		return ""
+	}
+	for id, paths := range l.Duplicates {
+		for _, p := range paths {
+			if p == rel {
+				return id
+			}
+		}
+	}
+	return ""
+}

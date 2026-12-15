@@ -1,0 +1,9 @@
+{{define "content"}}
+{{$j := .Data}}
+<div class="job" data-job="{{$j.ID}}" data-state="{{$j.State}}">
+  <h1>{{$j.Title}}</h1>
+  {{if eq $j.State "running"}}<p>Generating… this page refreshes when it's done. Started {{$j.Started.Format "15:04:05"}}.</p>{{end}}
+  {{if eq $j.State "failed"}}<div class="error"><pre>{{$j.ErrText}}</pre></div>{{end}}
+  {{if eq $j.State "done"}}<p>Done. <a href="/">Back to the library</a></p><pre>{{json $j.Result}}</pre>{{end}}
+</div>
+{{end}}

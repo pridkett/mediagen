@@ -31,6 +31,7 @@ type VariantReport struct {
 	Tool    string           `json:"tool"`
 	Request map[string]any   `json:"request"`
 	Items   []map[string]any `json:"items"`
+	Notes   []string         `json:"notes,omitempty"`
 }
 
 // generators maps a kind to the tool and main field used when an item has no
@@ -180,6 +181,10 @@ func (l *Library) Variant(ctx context.Context, env *tool.Env, ref string, o Vari
 		for _, f := range res.Files {
 			nit, err := l.Get(f.Path)
 			if err != nil {
+				if dup := l.duplicateOf(f.Path); dup != "" {
+					rep.Notes = append(rep.Notes, filepath.Base(f.Path)+" came back identical to "+dup+"; it is not a new take")
+					continue
+				}
 				return nil, err
 			}
 			m := nit.Meta

@@ -1,0 +1,20 @@
+{{define "content"}}
+<h1>Games</h1>
+{{if not .Data}}<p>No game uses anything from the library yet. Import a game's manifest with <code>mediagen lib import PATH/manifest.json</code>, or export an item into a game from its page.</p>{{end}}
+{{range .Data}}
+<section class="game">
+  <h2>{{.Game}} <code>{{.Manifest}}</code></h2>
+  {{if .Pools}}<p class="pools">{{range $name, $files := .Pools}}<span class="pill">pool {{$name}}: {{len $files}}</span> {{end}}</p>{{end}}
+  <ul class="grid">
+  {{range .Items}}
+    <li class="card status-{{.Status}}" data-id="{{.ID}}" tabindex="0">
+      <a class="media" href="/item/{{.ID}}">{{if isImage .MIMEType}}<img src="/thumb/{{.ID}}" alt="" loading="lazy">{{else}}<span class="kind">{{.Kind}}</span>{{end}}</a>
+      {{if isAudio .MIMEType}}<audio controls preload="none" src="/file/{{.ID}}"></audio>{{end}}
+      <a class="name" href="/item/{{.ID}}">{{if .Meta.Title}}{{.Meta.Title}}{{else}}{{base .Path}}{{end}}</a>
+      {{if .Prompt}}<span class="prompt">{{.Prompt}}</span>{{end}}
+    </li>
+  {{end}}
+  </ul>
+</section>
+{{end}}
+{{end}}

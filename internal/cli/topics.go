@@ -44,6 +44,7 @@ func init() {
 		{"models", "How the model for each tool is chosen", modelsText},
 		{"library", "The media library: finding, tagging and reusing media made earlier", libraryText},
 		{"manifests", "Game manifests: import, export into a game, pools, raw-take zips", manifestsText},
+		{"web", "mediagen serve: the library page, /api, MCP over HTTP, login, container", webText},
 		{"errors", "Error kinds, exit codes and JSON errors", errorsText()},
 	}
 }
@@ -522,6 +523,58 @@ writes releases/realms-sfx-r1.zip in the library with every clip's raw take
 (at its "raw" path) and the manifest, and records the zip in the manifest's
 "source". It uploads nothing; it prints the gh command that does. The repo
 comes from --repo or library.release.repo.`
+
+const webText = `# The web page
+
+  $ mediagen serve                     # http://127.0.0.1:8370, this machine only
+  $ mediagen serve --listen :8370      # every interface (set up a login first)
+
+The page browses the library (grid of pictures and players, filters, search),
+shows an item's prompt, request and provider metadata, edits its title, tags,
+status, rating and notes, makes more takes, exports it into a game folder,
+and swaps in a better take. On the grid: j/k move, space plays, y keeps,
+x rejects, enter opens.
+
+The same server answers:
+
+  POST /api/call/TOOL   run any tool with its JSON arguments; the answer is
+                        what ` + "`mediagen TOOL --json`" + ` prints, or {"error": {...}}
+  GET  /api/tools       every tool with its schema
+  /mcp                  MCP over Streamable HTTP:
+                        claude mcp add --transport http mediagen http://HOST:8370/mcp
+
+  $ curl -s localhost:8370/api/call/library_search -d '{"query":"door","kind":"sfx"}'
+
+# Login (web.auth)
+
+none     no login (the default). Keep the default listen address, or put the
+         server somewhere only you can reach.
+header   a login proxy in front (oauth2-proxy, Authelia, Caddy forward_auth...)
+         signs people in and sets a header with the user; web.user_header
+         names it (default X-Forwarded-Email). Don't expose mediagen itself.
+oidc     mediagen does the login: [web.oidc] issuer, client_id, client_secret
+         and redirect_url (this server's address + /auth/callback, registered
+         with the provider). The user is the email from the userinfo
+         endpoint, or the subject. web.session_secret keeps people signed in
+         across restarts.
+
+web.allowed_users (a list, or comma-separated) limits who gets in with header
+or oidc. web.mcp_token admits any request that sends
+"Authorization: Bearer TOKEN", for agents that can't log in.
+
+# Container
+
+The Dockerfile builds a static binary. The default image is distroless (no
+shell, about 20 MB); the ffmpeg target adds ffmpeg on Alpine for exports:
+
+  $ docker build -t mediagen .
+  $ docker build --target ffmpeg -t mediagen:ffmpeg .
+  $ docker run -p 8370:8370 -v ~/mediagen:/library \
+        -e ELEVENLABS_API_KEY -e OPENAI_API_KEY mediagen
+
+In the image the library is /library, and the server listens on :8370.
+Settings come from environment variables, or mount a config file and point
+MEDIAGEN_CONFIG at it.`
 
 const modelsText = `# Models
 
