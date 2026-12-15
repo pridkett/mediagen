@@ -351,6 +351,96 @@ func init() {
 	})
 }
 
+func init() {
+	tool.Register(&tool.Tool{
+		Name:  "library_variant",
+		Title: "Make more takes of a library item",
+		Description: "Run the request that made an item again (the providers give a different take each time), optionally " +
+			"with a changed prompt or fields, to get complementing takes for variety (role complement) or candidates to " +
+			"replace it (role replacement). New takes are saved next to the original, join its group with its tags, and " +
+			"start as candidates; pick a replacement with library_replace, or put complements in a game pool with " +
+			"library_export. Each take is a paid provider call; dry_run shows the request first.",
+		Aliases:     []string{"lib_variant"},
+		Schema:      variantSchema,
+		WritesFiles: false,
+		Output:      "JSON: of, group, role, tool, request, items (the new takes); image previews.",
+		Examples: []tool.Example{
+			{Title: "Two more footsteps for variety", Args: `{"id":"5a67bf40cc96","n":2}`},
+			{Title: "A darker version of a song", Args: `{"id":"c3d4","role":"replacement","prompt_add":"darker, slower, minor key"}`},
+			{Title: "Same character, new pose", Args: `{"id":"03ae","reference":true,"prompt":"the same keeper, holding a lantern"}`},
+		},
+		Run: func(ctx context.Context, env *tool.Env, a tool.Args) (*tool.Result, error) {
+			l, _, err := open(env)
+			if err != nil {
+				return nil, err
+			}
+			set, _ := a["set"].(map[string]any)
+			ref, _ := a["reference"].(bool)
+			o := VariantOptions{N: int(num(a, "n")), Role: a.String("role"), Prompt: a.String("prompt"), PromptAdd: a.String("prompt_add"), Set: set, Reference: ref}
+			if dry, _ := a["dry_run"].(bool); dry {
+				it, err := l.Get(a.String("id"))
+				if err != nil {
+					return nil, err
+				}
+				t, req, err := l.Plan(it, o)
+				if err != nil {
+					return nil, err
+				}
+				if _, err := t.Prepare(mustJSON(req)); err != nil {
+					return nil, err
+				}
+				n := o.N
+				if n == 0 {
+					n = 1
+				}
+				return &tool.Result{Data: map[string]any{"dry_run": true, "of": it.ID, "tool": t.Name, "request": req, "calls": n}}, nil
+			}
+			rep, err := l.Variant(ctx, env, a.String("id"), o)
+			if err != nil {
+				return nil, err
+			}
+			res := &tool.Result{Data: rep}
+			for _, x := range rep.Items {
+				if it, err := l.Get(x["id"].(string)); err == nil {
+					res.Files = append(res.Files, preview(it))
+				}
+			}
+			return res, nil
+		},
+	})
+
+	tool.Register(&tool.Tool{
+		Name:  "library_replace",
+		Title: "Replace a library item with a better take",
+		Description: "Mark a better take as the one to use: the old item becomes \"replaced\" (hidden from searches) and the " +
+			"new one \"keep\", in the same group. With export, every game manifest that ships the old file gets the new take " +
+			"in its place under the same file name; otherwise the result lists the games still shipping the old one.",
+		Aliases: []string{"lib_replace"},
+		Schema:  replaceSchema,
+		Output:  "JSON: old, new, exported (export reports), pending (games still using the old file).",
+		Examples: []tool.Example{
+			{Title: "Swap in the second take everywhere", Args: `{"old":"5a67bf40cc96","new":"9e1f","export":true}`},
+		},
+		Run: func(ctx context.Context, env *tool.Env, a tool.Args) (*tool.Result, error) {
+			l, _, err := open(env)
+			if err != nil {
+				return nil, err
+			}
+			exp, _ := a["export"].(bool)
+			rep, err := l.Replace(ctx, a.String("old"), a.String("new"), exp, EncoderFromConfig())
+			if err != nil {
+				return nil, err
+			}
+			return &tool.Result{Data: rep}, nil
+		},
+	})
+}
+
+func mustJSON(v any) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
+}
+
 // Detail is the full form of an item.
 func detail(it *Item) map[string]any {
 	out := map[string]any{

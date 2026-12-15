@@ -190,9 +190,13 @@ func GameOf(path string) (game, rel string) {
 // addUse records that a game uses an item, once.
 func (l *Library) addUse(it *Item, u Use) error {
 	m := it.Meta
-	for _, x := range m.UsedIn {
-		if x == u {
-			return nil
+	for i, x := range m.UsedIn {
+		if x.Game == u.Game && x.Manifest == u.Manifest && x.File == u.File {
+			if x.Path == u.Path || u.Path == "" {
+				return nil
+			}
+			m.UsedIn[i].Path = u.Path
+			return l.writeMeta(it, m)
 		}
 	}
 	m.UsedIn = append(m.UsedIn, u)
@@ -262,7 +266,7 @@ func (l *Library) Import(path, game string, dryRun bool) (*ImportReport, error) 
 				}
 			}
 		}
-		use := Use{Game: game, Manifest: rel, File: file}
+		use := Use{Game: game, Manifest: rel, File: file, Path: m.Path}
 		if it != nil {
 			rep.Matched = append(rep.Matched, ImportMatch{File: file, ID: it.ID, By: by})
 			if !dryRun {
@@ -381,4 +385,15 @@ func firstNonEmpty(s ...string) string {
 func jsonText(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+// dropUse removes the record that a manifest uses an item's file.
+func (l *Library) dropUse(it *Item, manifest, file string) error {
+	m := it.Meta
+	n := len(m.UsedIn)
+	m.UsedIn = slices.DeleteFunc(slices.Clone(m.UsedIn), func(u Use) bool { return u.Path == manifest && u.File == file })
+	if len(m.UsedIn) == n {
+		return nil
+	}
+	return l.writeMeta(it, m)
 }

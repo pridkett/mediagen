@@ -164,6 +164,8 @@ mediagen lib tag 5a67 door scene:tavern        # tags; -tag removes one
 mediagen lib set 5a67 status=keep rating=4     # candidate, keep, reject, replaced
 mediagen lib add ~/Downloads/keeper.png --source chatgpt --prompt "lighthouse keeper"
 mediagen lib scan                              # what changed; files without a sidecar
+mediagen lib variant 5a67 --n 2                # two more takes for variety (paid calls)
+mediagen lib replace 5a67 9e1f --export        # use a better take in every game
 ```
 
 Games ship Opus and WebP files with a `manifest.json` per media folder that
@@ -183,8 +185,10 @@ the raw takes for a GitHub release and prints the `gh` command to upload it.
 `mediagen help manifests` describes the format.
 
 Agents get the same operations as MCP tools: `library_search`, `library_get`,
-`library_update`, `library_add`, `library_scan`, `library_import_manifest`,
-`library_export` and `library_pack`. Tags, ratings and notes
+`library_update`, `library_add`, `library_scan`, `library_variant`,
+`library_replace`, `library_import_manifest`, `library_export` and
+`library_pack`. Generation tools also take an optional `library` object
+(title, tags, group) that files the output as it is made. Tags, ratings and notes
 are written into a `library` block in the item's sidecar; media files are never
 changed. The folder is `library.root` in the config (default `output_dir`).
 `mediagen help library` has the details.
