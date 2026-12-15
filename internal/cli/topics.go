@@ -43,6 +43,7 @@ func init() {
 		{"output", "Where files go, naming, sidecars, previews, the JSON result", outputText},
 		{"models", "How the model for each tool is chosen", modelsText},
 		{"library", "The media library: finding, tagging and reusing media made earlier", libraryText},
+		{"manifests", "Game manifests: import, export into a game, pools, raw-take zips", manifestsText},
 		{"errors", "Error kinds, exit codes and JSON errors", errorsText()},
 	}
 }
@@ -437,6 +438,66 @@ copied under imported/ (or --subdir) first.
 <root>/.mediagen/index.json caches what was read, so only new or changed
 files are hashed again. Every library command refreshes it first. It is safe
 to delete; the next command rebuilds it from the sidecars.`
+
+const manifestsText = `# Game manifests
+
+A game ships finished, compressed media (Opus sound, WebP pictures) in its
+own repository, with a manifest.json in each media folder that says what each
+file is and how it was made. The raw takes behind them (WAVs, PNGs, the
+original MP3s) live in a zip attached to a GitHub release, not in git.
+
+  {
+    "source": {"repo": "OWNER/NAME", "release": "exultimate-ambience-r1",
+               "file": "exultimate-ambience-r1.zip", "sha256": "..."},
+    "model": "...", "tool": "...",            defaults for every clip
+    "clips": [
+      {"file": "forest-thrush.opus", "sha256": "...", "id": "a896766ee1cc",
+       "prompt": "...", "raw": "raw/forest-thrush.wav", "raw_sha256": "...",
+       "region": "forest", "time": "day"}
+    ],
+    "pools": {"tavern": ["tavern-1.opus", "tavern-2.opus"]}
+  }
+
+Only "file" is required in a clip. "id" is the library item id and
+"raw_sha256" the raw take's hash; either lets mediagen find the item again.
+Other fields (region, time, scene...) are the game's own and are kept. A pool
+is a named set the game rotates through, for music per scene or several
+takes of one sound. Fields mediagen doesn't know are never removed.
+
+# Bringing a game's media into the library
+
+  $ mediagen lib import ~/Documents/workspace/exultimate/assets/ambience/manifest.json
+
+Each clip is matched to a library item by id, raw_sha256, sha256, then the
+shipped file's contents. Matched items record that the game uses them. A clip
+with no match is copied in under imported/<game>/, with the manifest's prompt
+and model, and its extra fields as tags (region:forest, time:day). The game
+folder is not changed. --dry-run only reports.
+
+The game's name is its git checkout's folder name, or --game NAME.
+
+# Putting library items into a game
+
+  $ mediagen lib export 5a67 c3d4 --to ~/Documents/workspace/realms/assets/sfx
+  $ mediagen lib export a1b2 c3d4 e5f6 --to .../assets/music --pool tavern
+
+Audio becomes Opus (library.export.opus_bitrate, default 48k) and pictures
+WebP (library.export.webp_quality, default 90), using ffmpeg; files already
+in that format are copied, and --format keep copies everything as it is. The
+folder's manifest.json is created or updated with each file's prompt, model,
+id, length or size, and raw take hash. Files are named after the item's
+title, else its original name without the timestamp; --name sets it for one
+item. An item already in the manifest keeps its name, and is not re-encoded
+when the shipped file is still the one made from the same take.
+
+# Zipping the raw takes
+
+  $ mediagen lib pack .../assets/sfx/manifest.json --release realms-sfx-r1
+
+writes releases/realms-sfx-r1.zip in the library with every clip's raw take
+(at its "raw" path) and the manifest, and records the zip in the manifest's
+"source". It uploads nothing; it prints the gh command that does. The repo
+comes from --repo or library.release.repo.`
 
 const modelsText = `# Models
 

@@ -16,7 +16,7 @@ The MCP tool name comes first, then its CLI name.
 - list_voices (`voices`): search the ElevenLabs account's voices by name, gender, age, accent, language or use case to find a voice_id.
 - list_models (`models`): the models available and the default each tool uses.
 - check_connection (`check`): step-by-step test of settings, keys, connectivity and models; the same checks as `mediagen doctor`.
-- library_search, library_get, library_update, library_add, library_scan (`mediagen lib ...`): the media library. Every file mediagen made (and any file added) with its prompt, model, tags, status and rating; search before generating something new. Local and free. `mediagen help library`.
+- library_search, library_get, library_update, library_add, library_scan, library_import_manifest, library_export, library_pack (`mediagen lib ...`): the media library. Every file mediagen made (and any file added) with its prompt, model, tags, status and rating; search before generating something new. Import a game's manifest.json, export items into another game (Opus/WebP via ffmpeg, with manifest entries and pools), and zip raw takes for a release. Local and free. `mediagen help library`, `mediagen help manifests`.
 
 ## Install
 

@@ -254,6 +254,103 @@ func init() {
 	})
 }
 
+func init() {
+	tool.Register(&tool.Tool{
+		Name:  "library_import_manifest",
+		Title: "Import a game's media manifest",
+		Description: "Read a game folder's manifest.json and link every clip to the library: matched by library id, raw take " +
+			"hash, or file hash. Matched items record that the game uses them (shown by library_search and library_get). " +
+			"Clips the library doesn't have yet are copied in (under imported/<game>/) with the manifest's prompt and model, " +
+			"and extra clip fields such as region or time become tags (region:forest). The game folder is not changed.",
+		Aliases: []string{"lib_import"},
+		Schema:  importSchema,
+		Output:  "JSON: manifest, game, clips, matched [{file, id, matched_by}], imported [{file, id}], missing (no file, no match).",
+		Examples: []tool.Example{
+			{Title: "Link exultimate's ambience", Args: `{"manifest":"~/Documents/workspace/exultimate/assets/ambience/manifest.json"}`},
+		},
+		Run: func(ctx context.Context, env *tool.Env, a tool.Args) (*tool.Result, error) {
+			l, _, err := open(env)
+			if err != nil {
+				return nil, err
+			}
+			dry, _ := a["dry_run"].(bool)
+			rep, err := l.Import(config.ExpandHome(a.String("manifest")), a.String("game"), dry)
+			if err != nil {
+				return nil, err
+			}
+			return &tool.Result{Data: rep}, nil
+		},
+	})
+
+	tool.Register(&tool.Tool{
+		Name:  "library_export",
+		Title: "Export library items into a game",
+		Description: "Copy items into a game's folder ready to ship, and add them to that folder's manifest.json with their " +
+			"prompt, model, id and raw take hash. Audio is encoded to Opus and images to WebP with ffmpeg (format \"keep\" " +
+			"copies instead). Use it to reuse a sound or song made for one game in another. pool adds the files to a named " +
+			"pool the game rotates through. An item already in the manifest is re-exported in place under the same name. " +
+			"Each item records that the game uses it.",
+		Aliases: []string{"lib_export"},
+		Schema:  exportSchema,
+		Output:  "JSON: manifest, game, pool, files [{id, file, path, action (added/updated), encoded (opus/webp/copied), bytes}].",
+		Examples: []tool.Example{
+			{Title: "Reuse a door sound in another game", Args: `{"ids":["5a67bf40cc96"],"dir":"~/Documents/workspace/realms/assets/sfx"}`},
+			{Title: "Three tavern songs as a rotating pool", Args: `{"ids":["a1b2","c3d4","e5f6"],"dir":"~/Documents/workspace/realms/assets/music","pool":"tavern"}`},
+		},
+		Run: func(ctx context.Context, env *tool.Env, a tool.Args) (*tool.Result, error) {
+			l, _, err := open(env)
+			if err != nil {
+				return nil, err
+			}
+			dry, _ := a["dry_run"].(bool)
+			rep, err := l.Export(ctx, strs(a, "ids"), ExportOptions{
+				Dir: a.String("dir"), Pool: a.String("pool"), Name: a.String("name"), Format: a.String("format"),
+				Game: a.String("game"), DryRun: dry,
+			}, EncoderFromConfig())
+			if err != nil {
+				return nil, err
+			}
+			return &tool.Result{Data: rep}, nil
+		},
+	})
+
+	tool.Register(&tool.Tool{
+		Name:  "library_pack",
+		Title: "Zip a manifest's raw takes for a release",
+		Description: "Build the zip of raw takes (the library's original files behind a manifest's clips, plus the manifest) " +
+			"for a GitHub release, and record the zip's name, release and SHA-256 in the manifest's \"source\". Nothing is " +
+			"uploaded: the result gives the gh command that publishes it.",
+		Aliases: []string{"lib_pack"},
+		Schema:  packSchema,
+		Output:  "JSON: zip, sha256, bytes, release, repo, files, missing, upload_command.",
+		Examples: []tool.Example{
+			{Title: "Second revision of a set", Args: `{"manifest":"~/Documents/workspace/exultimate/assets/ambience/manifest.json","release":"exultimate-ambience-r2"}`},
+		},
+		Run: func(ctx context.Context, env *tool.Env, a tool.Args) (*tool.Result, error) {
+			l, _, err := open(env)
+			if err != nil {
+				return nil, err
+			}
+			repo := a.String("repo")
+			if repo == "" {
+				repo = config.Raw("MEDIAGEN_RELEASE_REPO")
+			}
+			rep, err := l.Pack(config.ExpandHome(a.String("manifest")), a.String("release"), repo, a.String("out_dir"))
+			if err != nil {
+				return nil, err
+			}
+			res := &tool.Result{Data: rep}
+			if len(rep.Missing) > 0 {
+				res.Notes = append(res.Notes, "some clips have no raw take in the library: "+strings.Join(rep.Missing, ", "))
+			}
+			if repo == "" {
+				res.Notes = append(res.Notes, "no repo given: set library.release.repo in the config, or pass repo")
+			}
+			return res, nil
+		},
+	})
+}
+
 // Detail is the full form of an item.
 func detail(it *Item) map[string]any {
 	out := map[string]any{
