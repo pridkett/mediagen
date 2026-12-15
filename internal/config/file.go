@@ -200,6 +200,7 @@ mode = %q
 
 [library]         # the media library ("mediagen lib" and the library_* tools)
 # root = "~/mediagen"   # default: output_dir, so everything generated is in it
+# plans = ["~/src/mygame/assets/audio/plan.json"]   # media each game needs ("mediagen help plans")
 
 [library.export]  # "mediagen lib export": encoding for files shipped in a game
 # ffmpeg = "ffmpeg"

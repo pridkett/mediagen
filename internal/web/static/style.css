@@ -57,3 +57,52 @@ pre { background: var(--card); border: 1px solid var(--line); padding: .6rem; ov
 .small { font-size: 13px; font-weight: normal; }
 .tagcloud a { display: inline-block; margin: .2rem; }
 .card .media:has(.kind) { height: 40px; }
+
+/* a plan: entries, their takes and the queue */
+.plan { max-width: 72rem; margin: 0 auto; padding-bottom: 5rem; }
+.plan h1 { margin: .2rem 0; font-size: 1.4rem; }
+.plan button { color: inherit; }
+.plan .take img { max-height: 90px; display: block; }
+.plan .muted { color: var(--dim); font-size: .85rem; }
+.plan .bar, .plan .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.plan .bar { margin: .75rem 0; }
+.plan .bar button.on { background: var(--accent); color: var(--bg); }
+.plan input[type=search] { flex: 1; min-width: 10rem; padding: .3rem .5rem; }
+.plan .panel, .plan section { border: 1px solid var(--line); border-radius: 8px; padding: .6rem .8rem; margin: .7rem 0; }
+.plan section h2 { font-size: 1.05rem; margin: 0; }
+.plan .take { border-top: 1px dashed var(--line); padding: .45rem 0; }
+.plan .take.reject { opacity: .5; }
+.plan .take.keep { box-shadow: inset 3px 0 0 var(--good); padding-left: .5rem; }
+.plan .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.plan .seg button { border: 0; border-radius: 0; padding: .2rem .55rem; }
+.plan .seg button.on.candidate { background: #8886; }
+.plan .seg button.on.keep { background: var(--good); color: var(--bg); }
+.plan .seg button.on.reject { background: var(--bad); color: var(--bg); }
+.plan .stars button { border: 0; padding: 0 .1rem; font-size: 1.1rem; color: var(--dim); }
+.plan .stars button.on { color: var(--accent); }
+.plan .pill { font-size: .75rem; padding: .02rem .45rem; border-radius: 1rem; border: 1px solid var(--good); color: var(--good); }
+.plan details { font-size: .85rem; margin-top: .25rem; }
+.plan summary { color: var(--dim); cursor: pointer; }
+.plan dl { display: grid; grid-template-columns: max-content 1fr; gap: .1rem .8rem; margin: .3rem 0; }
+.plan dt { font-weight: 600; } dd { margin: 0; white-space: pre-wrap; }
+.plan textarea { width: 100%; min-height: 6em; font: inherit; box-sizing: border-box; }
+.plan input[type=number] { width: 6rem; }
+.plan progress { flex: 1; min-width: 8rem; accent-color: var(--accent); }
+.plan button { font: inherit; padding: .25rem .7rem; border-radius: 6px; border: 1px solid var(--line); background: none; cursor: pointer; }
+.plan button.primary { border-color: var(--accent); }
+.plan button.playing { background: var(--accent); color: var(--bg); }
+.plan .error { color: var(--bad); }
+.plan section.busy { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
+.plan .job { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; padding: .5rem .7rem; margin: .45rem 0;
+       border: 1px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.plan .job.queued { border-style: dashed; background: none; }
+.plan .job.failed { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.plan .spinner { width: 1.1rem; height: 1.1rem; box-sizing: border-box; border: 3px solid var(--line); border-top-color: var(--accent);
+           border-radius: 50%; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 6s; } }
+.plan .pill.new { border-color: var(--accent); background: var(--accent); color: var(--bg); }
+.plan .running { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.plan .dock { position: fixed; inset: auto 0 0 0; background: var(--bg); border-top: 2px solid var(--accent); padding: .5rem 1.25rem; }
+.plan .dock .row { max-width: 72rem; margin: 0 auto; }
+.plan .dock audio { flex: 1; min-width: 14rem; height: 2.2rem; }

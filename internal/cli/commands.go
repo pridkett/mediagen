@@ -165,6 +165,7 @@ func init() {
 			},
 		},
 		libCommand,
+		planCommand,
 		serveCommand,
 		{
 			Name: "version", Summary: "Print the version",

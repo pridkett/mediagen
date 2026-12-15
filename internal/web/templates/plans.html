@@ -1,0 +1,11 @@
+{{define "content"}}
+<h1>Plans</h1>
+{{if .Data.Bad}}<div class="error"><h2>A plan can't be used</h2><p>{{.Data.Bad}}</p></div>{{end}}
+{{range .Data.Plans}}
+<section class="box">
+  <h2><a href="/plan/{{.Game}}">{{.Title}}</a></h2>
+  <p>{{.Kept}} of {{.Entries}} have a kept take · {{.ToReview}} take(s) to review · {{.Missing}} with nothing usable</p>
+  <p class="hint">{{.Plan}}</p>
+</section>
+{{else}}<p>A plan lists the sounds and pictures a game needs. Add its path to <code>library.plans</code> in the config file, or start with <code>mediagen serve --plan PATH</code>. <code>mediagen help plans</code> shows the format.</p>{{end}}
+{{end}}

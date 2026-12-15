@@ -58,6 +58,7 @@ var Vars = []Var{
 	{Name: "MEDIAGEN_PROXY_KEY_FILE", Key: "proxy.key_file", Description: "File holding the proxy app key, used when key is not set"},
 	{Name: "MEDIAGEN_OUTPUT_DIR", Key: "output_dir", Description: "Where generated files are written", Default: "~/mediagen"},
 	{Name: "MEDIAGEN_LIBRARY_ROOT", Key: "library.root", Description: "The media library folder that `mediagen lib` and the library_* tools search (default: the output directory, so everything generated is in it)"},
+	{Name: "MEDIAGEN_PLANS", Key: "library.plans", Description: "Plan files (the media a game needs, see `mediagen help plans`): a TOML list, or comma-separated paths"},
 	{Name: "MEDIAGEN_FFMPEG", Key: "library.export.ffmpeg", Description: "ffmpeg binary used by `mediagen lib export` to encode Opus and WebP", Default: "ffmpeg"},
 	{Name: "MEDIAGEN_OPUS_BITRATE", Key: "library.export.opus_bitrate", Description: "Opus bitrate for exported audio (ffmpeg -b:a)", Default: "48k"},
 	{Name: "MEDIAGEN_WEBP_QUALITY", Key: "library.export.webp_quality", Description: "WebP quality 0-100 for exported images", Default: "90"},
@@ -100,6 +101,7 @@ type Config struct {
 	ElevenLabsURL string
 	OutputDir     string
 	LibraryRoot   string
+	Plans         []string // plan files
 	Timeout       time.Duration
 }
 
@@ -152,6 +154,11 @@ func Load() (*Config, error) {
 	c.LibraryRoot = c.OutputDir
 	if r := Raw("MEDIAGEN_LIBRARY_ROOT"); r != "" {
 		c.LibraryRoot = ExpandHome(r)
+	}
+	for _, p := range strings.Split(Raw("MEDIAGEN_PLANS"), ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			c.Plans = append(c.Plans, ExpandHome(p))
+		}
 	}
 	c.Timeout = 10 * time.Minute
 	if t := Raw("MEDIAGEN_TIMEOUT"); t != "" {

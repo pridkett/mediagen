@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/pridkett/mediagen/internal/config"
+	"github.com/pridkett/mediagen/internal/errs"
 	"github.com/pridkett/mediagen/internal/tool"
 )
 
@@ -171,7 +173,8 @@ func init() {
 		Title: "Tag, rate or annotate a library item",
 		Description: "Change an item's library information: title, tags (add, remove or replace), status (candidate, keep, " +
 			"reject, replaced), rating 1-5, notes, kind, source or group. It is written to the item's JSON sidecar; the media " +
-			"file is never touched. Use key:value tags for facets (region:forest, mood:tense, game:realms).",
+			"file is never touched. Use key:value tags for facets (region:forest, mood:tense, game:realms). When the item is a " +
+			"take in a game's plan, a new status, rating or start also runs that game's import step; the notes say what it did.",
 		Aliases: []string{"lib_update"},
 		Schema:  updateSchema,
 		Output:  "JSON: the updated item.",
@@ -196,11 +199,15 @@ func init() {
 				r := int(num(a, "rating"))
 				p.Rating = &r
 			}
-			it, err := l.Update(a.String("id"), p)
+			if a.Has("start") {
+				s := num(a, "start")
+				p.Start = &s
+			}
+			it, notes, err := l.Review(ctx, env.Config, a.String("id"), p)
 			if err != nil {
 				return nil, err
 			}
-			return &tool.Result{Data: detail(it)}, nil
+			return &tool.Result{Data: detail(it), Notes: notes}, nil
 		},
 	})
 
@@ -431,7 +438,65 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
-			return &tool.Result{Data: rep}, nil
+			res := &tool.Result{Data: rep}
+			// Both takes are in one group now; a plan's game follows its reviews.
+			nu, err := l.Get(rep.New)
+			if err != nil {
+				return nil, err
+			}
+			p, kind, id, err := planOf(env.Config, nu.Meta.Group)
+			if err != nil {
+				return nil, err
+			}
+			if p != nil {
+				summary, err := p.Change(ctx, l, kind, id)
+				if err != nil {
+					return nil, errs.As(err).Hint("the library already marks %s replaced by %s; `mediagen plan sync %s` tries the game again", rep.Old, rep.New, id)
+				}
+				rep.Pending = slices.DeleteFunc(rep.Pending, func(u Use) bool { return u.Game == p.Game && u.Manifest == p.manifest() })
+				if summary != "" {
+					res.Notes = append(res.Notes, summary)
+				}
+			}
+			return res, nil
+		},
+	})
+
+	tool.Register(&tool.Tool{
+		Name:  "plan_status",
+		Title: "Show what media a game still needs",
+		Description: "A plan is a game's list of the music, sound effects and images it needs, with the request that makes each. " +
+			"This lists the entries with their takes, so you can see what has none. To make a take for an entry, call the " +
+			"group's tool with the entry's request and library {\"group\": the entry's group}; judge it with library_update. " +
+			"Free and local: nothing is generated.",
+		Schema:   planSchema,
+		ReadOnly: true,
+		Output:   "JSON: the plan, its groups and entries: request, group, takes, files in the game.",
+		Examples: []tool.Example{{Title: "Music with no usable take", Args: `{"game":"therealms","kind":"music","missing":true}`}},
+		Run: func(ctx context.Context, env *tool.Env, a tool.Args) (*tool.Result, error) {
+			p, err := FindPlan(env.Config, a.String("game"))
+			if err != nil {
+				return nil, err
+			}
+			l, _, err := open(env)
+			if err != nil {
+				return nil, err
+			}
+			st := p.State(l)
+			missing, _ := a["missing"].(bool)
+			st.Groups = slices.DeleteFunc(st.Groups, func(g GroupState) bool { return a.String("kind") != "" && g.Kind != a.String("kind") })
+			for i := range st.Groups {
+				g := &st.Groups[i]
+				g.Entries = slices.DeleteFunc(g.Entries, func(e EntryState) bool {
+					return a.String("id") != "" && e.ID != a.String("id") || missing && e.Count("keep")+e.Count("candidate") > 0
+				})
+				for j := range g.Entries {
+					for k := range g.Entries[j].Takes {
+						g.Entries[j].Takes[k].Request = nil // library_get has it
+					}
+				}
+			}
+			return &tool.Result{Data: st}, nil
 		},
 	})
 }

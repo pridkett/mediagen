@@ -41,6 +41,9 @@ type Server struct {
 	auth    *auth
 	tmpl    map[string]*template.Template
 	jobs    *jobs
+	queue   *library.Queue
+	ctx     context.Context
+	filling sync.Mutex // one gap-filling request at a time
 
 	mu      sync.Mutex // guards lib: the library is not safe for concurrent use
 	lib     *library.Library
@@ -53,7 +56,7 @@ func New(ctx context.Context, env *tool.Env, version string) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{env: env, version: version, auth: a, jobs: newJobs(), tmpl: map[string]*template.Template{}}
+	s := &Server{env: env, version: version, auth: a, jobs: newJobs(), queue: library.NewQueue(env, 2), ctx: ctx, tmpl: map[string]*template.Template{}}
 	funcs := template.FuncMap{
 		"seconds": func(f float64) string { return strconv.FormatFloat(f, 'f', 1, 64) + " s" },
 		"stars":   func(n int) string { return strings.Repeat("★", n) + strings.Repeat("☆", 5-n) },
@@ -111,6 +114,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /group/{group}", s.group)
 	mux.HandleFunc("GET /games", s.games)
 	mux.HandleFunc("GET /tags", s.tags)
+	mux.HandleFunc("GET /plans", s.plans)
+	mux.HandleFunc("GET /plan/{game}", s.plan)
+	mux.HandleFunc("GET /plan/{game}/playing", s.planPlaying)
+	mux.HandleFunc("GET /api/plan/{game}", s.planState)
+	mux.HandleFunc("GET /api/plan/{game}/jobs", s.planJobs)
+	mux.HandleFunc("POST /api/plan/{game}/{action}", s.planAct)
 	mux.HandleFunc("GET /jobs/{id}", s.job)
 	mux.HandleFunc("GET /file/{id}", s.file)
 	mux.HandleFunc("GET /thumb/{id}", s.thumb)

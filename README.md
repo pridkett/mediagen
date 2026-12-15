@@ -193,6 +193,22 @@ are written into a `library` block in the item's sidecar; media files are never
 changed. The folder is `library.root` in the config (default `output_dir`).
 `mediagen help library` has the details.
 
+### What a game still needs (plans)
+
+A plan is a JSON file in a game's repository that lists the music, sounds and
+pictures it needs, with the request for each. List it under `library.plans` in
+the config file, and the page's Plans tab shows the gaps, generates them, and
+lets you keep or reject each take. Keeping one runs the game's own import step.
+
+```sh
+mediagen serve                    # then open Plans
+mediagen plan show                # entries and how their takes stand
+mediagen plan generate --dry-run  # what filling the gaps would take, for free
+mediagen plan sync                # run the import step again
+```
+
+`mediagen help plans` has the file format and the import step's contract.
+
 ### The web page
 
 ```sh
