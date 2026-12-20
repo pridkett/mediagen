@@ -13,6 +13,7 @@ import (
 	"github.com/pridkett/mediagen/internal/config"
 	"github.com/pridkett/mediagen/internal/errs"
 	"github.com/pridkett/mediagen/internal/mcpserver"
+	"github.com/pridkett/mediagen/internal/providers/comfyui"
 	"github.com/pridkett/mediagen/internal/tool"
 )
 
@@ -361,6 +362,8 @@ func runConfig(ctx context.Context, args []string) error {
 			val = cfg.OutputDir
 		case "MEDIAGEN_LIBRARY_ROOT":
 			val = cfg.LibraryRoot
+		case "MEDIAGEN_COMFYUI_WORKFLOWS":
+			val = comfyui.Dir()
 		case "MEDIAGEN_PROXY_URL":
 			val = cfg.ProxyURL
 		case "MEDIAGEN_OPENAI_BASE_URL":

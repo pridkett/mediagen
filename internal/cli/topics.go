@@ -45,6 +45,7 @@ func init() {
 		{"library", "The media library: finding, tagging and reusing media made earlier", libraryText},
 		{"manifests", "Game manifests: import, export into a game, pools, raw-take zips", manifestsText},
 		{"plans", "Plans: the media a game needs, filling the gaps, its own import step", plansText},
+		{"comfyui", "Your own ComfyUI: the workflow folder, manifests, the missing-node/model check", comfyuiText},
 		{"web", "mediagen serve: the library page, /api, MCP over HTTP, login, container", webText},
 		{"errors", "Error kinds, exit codes and JSON errors", errorsText()},
 	}

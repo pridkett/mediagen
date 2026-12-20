@@ -16,6 +16,7 @@ import (
 	"github.com/pridkett/mediagen/internal/config"
 	"github.com/pridkett/mediagen/internal/errs"
 	"github.com/pridkett/mediagen/internal/library"
+	"github.com/pridkett/mediagen/internal/providers/comfyui"
 	"github.com/pridkett/mediagen/internal/tool"
 	"github.com/pridkett/mediagen/internal/upstream"
 )
@@ -169,6 +170,10 @@ func Run(ctx context.Context, env *tool.Env, live map[string]bool, outDir string
 		reachable[p] = true
 		d.add(Check{Step: "auth", Status: "ok", Message: fmt.Sprintf("%s accepted the key (GET %s/v1/models: %d models, %s)", label, ep.BaseURL, len(ids), time.Since(start).Round(time.Millisecond))})
 	}
+
+	// ComfyUI is optional: a skip or a warning, never a failure.
+	ch := comfyui.Doctor(ctx, cfg.Timeout)
+	d.add(Check{Step: "comfyui", Status: ch.Status, Message: ch.Message, Details: ch.Details, Hints: ch.Hints})
 
 	// 5. models per tool
 	for _, t := range tool.All() {

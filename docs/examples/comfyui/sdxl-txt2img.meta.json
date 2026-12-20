@@ -1,0 +1,23 @@
+{
+  "title": "SDXL text to image",
+  "description": "Plain SDXL base render from a text prompt. Needs sd_xl_base_1.0.safetensors in models/checkpoints.",
+  "kind": "image",
+  "inputs": {
+    "prompt": {"node": "6", "input": "text", "type": "string", "required": true,
+      "description": "What to draw. Name the medium and style."},
+    "negative": {"node": "7", "input": "text", "type": "string",
+      "description": "What to keep out of the picture.", "default": "blurry, text, watermark"},
+    "width": {"node": "5", "input": "width", "type": "integer", "minimum": 512, "maximum": 2048,
+      "description": "Width in pixels (multiples of 64 work best)."},
+    "height": {"node": "5", "input": "height", "type": "integer", "minimum": 512, "maximum": 2048,
+      "description": "Height in pixels."},
+    "count": {"node": "5", "input": "batch_size", "type": "integer", "minimum": 1, "maximum": 8,
+      "description": "How many images to make in one go."},
+    "steps": {"node": "3", "input": "steps", "type": "integer", "minimum": 1, "maximum": 150,
+      "description": "Sampling steps; more is slower and usually finer."},
+    "seed": {"node": "3", "input": "seed", "type": "integer",
+      "description": "Fix the seed to repeat a picture. Random when not given."}
+  },
+  "outputs": ["9"],
+  "tags": ["sdxl", "txt2img"]
+}
