@@ -40,13 +40,17 @@ Rules that keep the tools self-documenting:
 - Set `additionalProperties: false` so typos fail loudly, and offer an `extra`
   object for upstream parameters newer than the schema.
 
-## ComfyUI (planned)
+## ComfyUI
 
-The intended shape: a `comfyui` provider that reads a directory of workflow
-files (`MEDIAGEN_COMFYUI_WORKFLOWS`), each an API-format workflow JSON plus a
-small manifest naming its exposed inputs (node id, input name, type,
-description, default, enum). Each manifest becomes one tool; its inputs become
-the schema. `Run` patches the inputs into the workflow, posts it to
-`/prompt`, waits on the websocket or polls `/history/{id}`, downloads outputs
-from `/view`, and saves them with `env.Save`. Images, audio and video all fit
-the existing `Result`/`File` types.
+`internal/providers/comfyui` is the one provider that doesn't call a cloud
+API. It registers two fixed tools, `comfyui_workflows` and `comfyui_run`,
+rather than one tool per workflow, so the tool list stays the same whatever
+is in the workflow folder and agents discover workflows by calling
+`comfyui_workflows`. Each workflow is an API-format export (`NAME.json`) with
+an optional manifest (`NAME.meta.json`, see `mediagen help comfyui`).
+
+It talks to ComfyUI's own HTTP API: `GET /object_info` for the pre-flight
+check, `POST /upload/image` for file inputs, `POST /prompt`, polling
+`GET /history/{id}`, and `GET /view` for the outputs, which are saved with
+`env.Save` like every other tool's. Tests run against a fake server in
+`comfyui_test.go`.

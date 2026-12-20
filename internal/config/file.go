@@ -210,6 +210,11 @@ mode = %q
 [library.release] # "mediagen lib pack": where raw-take zips are published
 # repo = "OWNER/NAME"
 
+[comfyui]         # your own ComfyUI server (comfyui_run, comfyui_workflows; "mediagen help comfyui")
+# url = "http://127.0.0.1:8188"
+# workflows = "~/.config/mediagen/comfyui-workflows"   # API-format NAME.json + optional NAME.meta.json
+# token = "..."                 # only if a login proxy sits in front of ComfyUI
+
 [web]             # "mediagen serve": the library's web page, /api and /mcp over HTTP
 # listen = "127.0.0.1:8370"
 # auth = "none"                 # none | header (a login proxy in front) | oidc

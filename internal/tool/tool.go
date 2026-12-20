@@ -414,6 +414,11 @@ func fileLibrary(sidecar string, lib map[string]any) {
 		return
 	}
 	block := map[string]any{"status": "candidate"}
+	if old, ok := sc["library"].(map[string]any); ok {
+		for k, v := range old { // what the provider recorded (e.g. kind)
+			block[k] = v
+		}
+	}
 	for k, v := range lib {
 		block[k] = v
 	}

@@ -14,6 +14,8 @@ speaks MCP) and you at the shell the same media generation tools:
 | `speech` | `tts` | ElevenLabs text to speech (`/v1/text-to-speech/{voice_id}`) |
 | `list_voices` | `voices` | search your ElevenLabs voices for a `voice_id` (`/v2/voices`) |
 | `list_models` | `models` | models available to you, and each tool's default |
+| `comfyui_workflows` | `workflows` | the ComfyUI workflows in your folder, and whether your ComfyUI can run each one |
+| `comfyui_run` | `comfy` | run one of them on your own ComfyUI ([below](#local-models-with-comfyui)) |
 | `check_connection` | `check` | the same step-by-step test as `mediagen doctor` |
 | `library_search`, `library_get`, `library_update`, `library_add`, `library_scan` | `lib` | the media library: everything made earlier, local ([below](#the-media-library)) |
 
@@ -150,6 +152,29 @@ prompt). `-p` merges inline JSON on top, `--set key=value` sets one field (value
 parse as JSON when they can; dotted keys nest), `--model` picks the model, and
 `--dry-run` validates and shows the request without sending it
 (`mediagen help payloads`).
+
+## Local models with ComfyUI
+
+If you run [ComfyUI](https://github.com/Comfy-Org/ComfyUI), mediagen can
+run your workflows on it. Build a workflow in ComfyUI's editor until it does
+what you want, export it with Workflow > Export (API), and save it in the
+workflow folder (`~/.config/mediagen/comfyui-workflows` by default) as
+`NAME.json`. Next to it, an optional `NAME.meta.json` names the inputs a caller
+may set (prompt, size, an input image) with types, defaults and limits.
+
+```sh
+mediagen workflows                     # each workflow: ready, or what's missing
+mediagen comfy --set workflow=sdxl-txt2img --set inputs.prompt="misty harbour at dawn"
+```
+
+Before anything is queued, mediagen compares the workflow with what the
+server has loaded (`/object_info`) and stops with the custom nodes and model
+files it lacks, by name, with where to put them and any similar file the
+server does have. Seeds are randomized unless you set them, long renders can
+be collected later by `prompt_id`, and outputs land in the library like
+everything else, with the exact graph in the sidecar.
+[docs/examples/comfyui](docs/examples/comfyui) has a working pair to copy;
+`mediagen help comfyui` has the details.
 
 ## The media library
 
