@@ -1,0 +1,29 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["images"],
+  "properties": {
+    "images": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 14,
+      "items": {"type": "string", "minLength": 1},
+      "description": "Local file paths (png, jpeg, webp, heic or heif) of the images to enlarge; up to 14. One file comes back per image, in the same order. ~ is expanded."
+    },
+    "image_size": {
+      "type": "string",
+      "enum": ["2K", "4K", "8K"],
+      "default": "2K",
+      "description": "Target resolution (uppercase K). 8K needs an input that is already about 2K or larger: go 1K to 2K, then 8K."
+    },
+    "output_format": {
+      "type": "string",
+      "enum": ["png", "jpeg"],
+      "description": "File format. Default: the model chooses."
+    },
+    "extra": {
+      "type": "object",
+      "description": "Escape hatch: extra fields merged into the Interactions API request body (nested objects are merged, not replaced), for API parameters newer than this schema."
+    }
+  }
+}

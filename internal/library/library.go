@@ -31,11 +31,14 @@ var Statuses = []string{"candidate", "keep", "reject", "replaced"}
 
 // toolKinds maps the generating tool to the item kind.
 var toolKinds = map[string]string{
-	"image_generate": "image",
-	"image_edit":     "image",
-	"music_compose":  "music",
-	"sound_effect":   "sfx",
-	"speech":         "speech",
+	"image_generate":        "image",
+	"image_edit":            "image",
+	"google_image_generate": "image",
+	"google_image_edit":     "image",
+	"google_image_upscale":  "image",
+	"music_compose":         "music",
+	"sound_effect":          "sfx",
+	"speech":                "speech",
 }
 
 // Use records one place a game uses an item.

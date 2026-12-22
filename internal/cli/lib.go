@@ -71,7 +71,7 @@ var libCommand = &command{
 		{"--role", "ROLE", "variant: complement (more takes for variety, the default) or replacement (candidates to replace it)."},
 		{"--prompt / --prompt-add", "TEXT", "variant: replace the stored prompt, or add to its end."},
 		{"--set", "KEY=VALUE", "variant: change one field of the stored request (repeatable), e.g. --set duration_seconds=2."},
-		{"--reference", "", "variant: images only; send the original to image_edit as a reference."},
+		{"--reference", "", "variant: images only; send the original to image_edit (google_image_edit for a Google image) as a reference."},
 		{"--export", "", "replace: put the new take into every game manifest that ships the old one."},
 	},
 	Examples: []string{

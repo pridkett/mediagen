@@ -60,7 +60,7 @@ func overview() string {
 	w := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }
 	w("%s %s\n", bold("mediagen"), dim(g.version))
 	w("%s\n\n", wrap("Generate images, music, sound effects and speech from the shell or from an AI agent over MCP. "+
-		"By default it calls OpenAI (images) and ElevenLabs (audio) directly with your own keys; proxy mode sends everything "+
+		"By default it calls OpenAI and Google (images) and ElevenLabs (audio) directly with your own keys; proxy mode sends everything "+
 		"through a simple-llm-proxy with one app key instead. Settings live in ~/.config/mediagen/config.toml or environment variables. Every tool documents its arguments as JSON Schema, and the CLI and the MCP server run the same code.", 78, ""))
 	w("%s\n", bold("USAGE"))
 	w("  mediagen %s [PAYLOAD] [flags]      run a generation tool\n", cyan("TOOL"))
@@ -355,7 +355,7 @@ func manual() map[string]any {
 	return map[string]any{
 		"name":         "mediagen",
 		"version":      g.version,
-		"summary":      "Generate images, music, sound effects and speech with OpenAI and ElevenLabs (directly, or through a simple-llm-proxy), from the CLI or over MCP.",
+		"summary":      "Generate images, music, sound effects and speech with OpenAI, Google and ElevenLabs (directly, or through a simple-llm-proxy), from the CLI or over MCP.",
 		"usage":        []string{"mediagen TOOL [PAYLOAD] [flags]", "mediagen COMMAND [args] [flags]", "mediagen help [COMMAND|TOOL|TOPIC] [--json]"},
 		"commands":     commands,
 		"tools":        tools,

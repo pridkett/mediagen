@@ -126,7 +126,7 @@ var variantSchema = json.RawMessage(`{
     "prompt": {"type": "string", "minLength": 1, "description": "Use this prompt instead of the stored one."},
     "prompt_add": {"type": "string", "minLength": 1, "description": "Add this to the end of the prompt, e.g. \"slightly higher pitched, more distant\"."},
     "set": {"type": "object", "description": "Fields merged over the stored request, e.g. {\"duration_seconds\": 2, \"prompt_influence\": 0.5}. Same fields as the generating tool."},
-    "reference": {"type": "boolean", "default": false, "description": "Images only: send the original to image_edit as a reference image, so the variant keeps its character or style."},
+    "reference": {"type": "boolean", "default": false, "description": "Images only: send the original to image_edit (or google_image_edit, if a Google tool made it) as a reference image, so the variant keeps its character or style."},
     "dry_run": {"type": "boolean", "default": false, "description": "Only show the tool and request that would be sent; generate nothing."}
   }
 }`)

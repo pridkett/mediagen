@@ -1,0 +1,55 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["prompt"],
+  "properties": {
+    "prompt": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What to draw, in full sentences: subject, composition, style, medium, lighting, palette, text to render (in quotes). For a transparent image set background instead of writing \"transparent\" or \"checkerboard\" here. Nano Banana 3 can also split a scene into layers: ask for 3 to 6 full-canvas layers and leave background unset; each layer is saved as its own file, backdrop first."
+    },
+    "aspect_ratio": {
+      "type": "string",
+      "enum": ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9", "1:4", "4:1", "1:8", "8:1"],
+      "description": "Shape of the image. Default: the model chooses. 1:4, 4:1, 1:8 and 8:1 don't work on gemini-3-pro-image or gemini-2.5-flash-image."
+    },
+    "image_size": {
+      "type": "string",
+      "enum": ["512", "1K", "2K", "4K", "8K"],
+      "default": "1K",
+      "description": "Resolution (uppercase K). Larger costs more. 8K: gemini-nano-banana-3 only. 512: gemini-3.1-flash-image only. gemini-3.1-flash-lite-image: 1K only. gemini-2.5-flash-image: leave this out."
+    },
+    "background": {
+      "type": "string",
+      "enum": ["auto", "transparent", "opaque"],
+      "default": "auto",
+      "description": "gemini-nano-banana-3 only. transparent gives a PNG with real alpha, for sprites and icons; it can't be combined with output_format jpeg."
+    },
+    "output_format": {
+      "type": "string",
+      "enum": ["png", "jpeg"],
+      "description": "File format. Default: the model chooses (usually jpeg for opaque images, png for transparent ones). Can't be combined with svg."
+    },
+    "svg": {
+      "type": "boolean",
+      "default": false,
+      "description": "gemini-nano-banana-3 only. Make a layered SVG with named groups and editable text. Two files are saved: the .svg and a flattened .png of it."
+    },
+    "thinking_level": {
+      "type": "string",
+      "enum": ["minimal", "medium", "high"],
+      "description": "How much the model plans before drawing; high helps with dense layouts and text, and costs more. Default: medium on Nano Banana 3 and 2.1, minimal on gemini-3.1-flash-image and flash-lite-image (which take only minimal and high)."
+    },
+    "n": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10,
+      "default": 1,
+      "description": "How many images to make. Google's API has no such setting, so mediagen sends the request n times, one after another; each is billed."
+    },
+    "extra": {
+      "type": "object",
+      "description": "Escape hatch: extra fields merged into the Interactions API request body (nested objects are merged, not replaced), for API parameters newer than this schema, e.g. {\"tools\": [{\"type\": \"google_search\"}]}. Fields here override the ones above."
+    }
+  }
+}

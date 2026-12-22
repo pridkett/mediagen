@@ -56,7 +56,11 @@ func runTool(ctx context.Context, t *tool.Tool, args []string) error {
 		if !ok || k == "" {
 			return usageErr("--set %q is not KEY=VALUE", s).Hint("example: --set size=1536x1024 --set n=2")
 		}
-		setPath(payload, k, parseValue(v))
+		x := parseValue(v)
+		if _, isString := x.(string); !isString && isStringField(t, k) {
+			x = v // e.g. image_size=512
+		}
+		setPath(payload, k, x)
 	}
 	if *model != "" {
 		payload["model"] = *model
@@ -211,6 +215,14 @@ func parseValue(v string) any {
 		return x
 	}
 	return v
+}
+
+// isStringField reports whether the schema takes only a string for a
+// top-level field.
+func isStringField(t *tool.Tool, name string) bool {
+	props, _ := t.InputSchema(nil)["properties"].(map[string]any)
+	f, _ := props[name].(map[string]any)
+	return f["type"] == "string"
 }
 
 func setPath(m map[string]any, key string, v any) {

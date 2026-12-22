@@ -9,6 +9,9 @@ speaks MCP) and you at the shell the same media generation tools:
 | --- | --- | --- |
 | `image_generate` | `image` | OpenAI image models (`/v1/images/generations`) |
 | `image_edit` | `edit` | OpenAI image edits / reference images (`/v1/images/edits`) |
+| `google_image_generate` | `gimage` | Google Gemini image models, Nano Banana (`/v1beta/interactions`) |
+| `google_image_edit` | `gedit` | Google image edits / reference images / masks (same route) |
+| `google_image_upscale` | `gupscale` | enlarge images to 2K, 4K or 8K with Nano Banana 3 (same route) |
 | `music_compose` | `music` | ElevenLabs music (`/v1/music`) |
 | `sound_effect` | `sfx` | ElevenLabs sound effects (`/v1/sound-generation`) |
 | `speech` | `tts` | ElevenLabs text to speech (`/v1/text-to-speech/{voice_id}`) |
@@ -19,7 +22,7 @@ speaks MCP) and you at the shell the same media generation tools:
 | `check_connection` | `check` | the same step-by-step test as `mediagen doctor` |
 | `library_search`, `library_get`, `library_update`, `library_add`, `library_scan` | `lib` | the media library: everything made earlier, local ([below](#the-media-library)) |
 
-By default mediagen calls OpenAI and ElevenLabs directly with your own keys.
+By default mediagen calls OpenAI, Google and ElevenLabs directly with your own keys.
 Proxy mode sends everything through a
 [simple-llm-proxy](https://github.com/pridkett/simple-llm-proxy) instead, so
 mediagen holds only one app key and model names are proxy aliases.
@@ -65,17 +68,22 @@ mediagen config           # what's in effect, and where each value came from
 mediagen doctor --live sfx
 ```
 
-**Direct mode (the default).** OpenAI for images, ElevenLabs for audio:
+**Direct mode (the default).** OpenAI and Google for images, ElevenLabs
+for audio. You only need the keys for what you use:
 
 ```toml
 [openai]
 api_key = "sk-..."
 
+[google]            # a Gemini API key, for the google_image tools
+api_key = "..."
+
 [elevenlabs]
 api_key = "..."
 ```
 
-`OPENAI_API_KEY` and `ELEVENLABS_API_KEY` work too, without a file.
+`OPENAI_API_KEY`, `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) and `ELEVENLABS_API_KEY`
+work too, without a file.
 
 **Proxy mode.** One app key; the proxy holds the provider keys:
 
@@ -88,7 +96,9 @@ key = "..."
 ```
 
 or `--mode proxy` / `MEDIAGEN_MODE=proxy` with `MEDIAGEN_PROXY_URL` and
-`MEDIAGEN_PROXY_KEY`.
+`MEDIAGEN_PROXY_KEY`. For the Google tools the proxy needs an alias for a Gemini
+image model on its `gemini` provider (for example `gemini/gemini-nano-banana-3`),
+allowed on your app key; `mediagen help testing` shows how to check it.
 
 Any key can live in a file of its own instead (`api_key_file` /
 `key_file`, e.g. `key_file = "~/.config/mediagen/proxy.key"`), so rotating

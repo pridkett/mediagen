@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	_ "github.com/pridkett/mediagen/internal/providers/google"
 )
 
 func writeWAV(t *testing.T, path string, seconds float64) {
@@ -257,5 +259,19 @@ func TestOggSeconds(t *testing.T) {
 	mustWrite(t, path, data)
 	if p := ProbeFile(path); p.Seconds != 2 {
 		t.Fatalf("seconds = %v", p.Seconds)
+	}
+}
+
+func TestReferenceVariantStaysWithItsProvider(t *testing.T) {
+	l := &Library{}
+	it := &Item{Path: "/x/fox.png"}
+	it.Kind, it.Tool, it.Prompt = "image", "google_image_generate", "a fox"
+	it.Request = map[string]any{"prompt": "a fox", "model": "gemini-nano-banana-3", "aspect_ratio": "16:9", "n": 1.0}
+	tl, req, err := l.Plan(it, VariantOptions{Reference: true, PromptAdd: "at night"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tl.Name != "google_image_edit" || req["prompt"] != "a fox, at night" || req["aspect_ratio"] != "16:9" || req["model"] != "gemini-nano-banana-3" {
+		t.Errorf("%s %v", tl.Name, req)
 	}
 }

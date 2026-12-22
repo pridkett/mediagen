@@ -40,6 +40,20 @@ Rules that keep the tools self-documenting:
 - Set `additionalProperties: false` so typos fail loudly, and offer an `extra`
   object for upstream parameters newer than the schema.
 
+A provider with its own API key also needs: a constant, an `Endpoint` case and
+an entry in `DirectProviders` in `internal/upstream`; its key, key file and
+base URL in `internal/config` (`Vars`, `fallbacks`, `Load`, the template). The
+doctor and `list_models` pick it up from there.
+
+## Google
+
+`internal/providers/google` calls Google's Interactions API
+(`POST /v1beta/interactions`), in proxy mode through simple-llm-proxy's route
+of the same name. It doesn't use `generateContent`, because that puts the model
+in the URL and the proxy doesn't match aliases with a slash there. `v1beta` is
+needed for transparent backgrounds, masks, PNG output, SVG and upscaling.
+Requests set `store: false`, so Google doesn't keep them for later turns.
+
 ## ComfyUI
 
 `internal/providers/comfyui` is the one provider that doesn't call a cloud
