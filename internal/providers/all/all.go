@@ -2,6 +2,7 @@
 package all
 
 import (
+	_ "github.com/pridkett/mediagen/internal/guide"
 	_ "github.com/pridkett/mediagen/internal/library" // local media library tools (no provider)
 	_ "github.com/pridkett/mediagen/internal/providers/comfyui"
 	_ "github.com/pridkett/mediagen/internal/providers/elevenlabs"

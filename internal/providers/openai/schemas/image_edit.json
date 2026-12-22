@@ -28,7 +28,7 @@
     },
     "markup": {
       "type": "string",
-      "description": "Local path to a transparent PNG of hand-drawn marks overlaid on the first image to guide the edit (GPT Image 2.5). Cannot be combined with mask."
+      "description": "Local path to a transparent PNG of hand-drawn marks overlaid on the first image to guide the edit (GPT Image 2.5 and later). Cannot be combined with mask."
     },
     "input_fidelity": {
       "type": "string",
@@ -37,7 +37,7 @@
         "high"
       ],
       "default": "low",
-      "description": "How closely to preserve details (faces, logos) of the input images. Omit for gpt-image-2."
+      "description": "How closely to preserve details (faces, logos) of the input images. For older models (gpt-image-1.5 and before); leave it out for gpt-image-2 and later."
     },
     "size": {
       "type": "string",
@@ -64,7 +64,7 @@
         "max"
       ],
       "default": "auto",
-      "description": "Rendering quality. xhigh and max: gpt-image-2.5 models only."
+      "description": "Rendering quality. xhigh and max: gpt-image-2.5 and later."
     },
     "background": {
       "type": "string",

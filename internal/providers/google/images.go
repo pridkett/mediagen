@@ -83,7 +83,8 @@ func init() {
 		Name:  "google_image_generate",
 		Title: "Generate image (Google)",
 		Description: "Generate one or more images from a text prompt with a Google Gemini image model (Nano Banana), " +
-			"directly or through a simple-llm-proxy. Same idea as image_generate, which uses OpenAI. Files are written to " +
+			"directly or through a simple-llm-proxy. Same idea as image_generate, which uses OpenAI and is the usual choice; use this one " +
+			"to get a scene as separate full-canvas layers (Nano Banana 3), or when asked for Google. Files are written to " +
 			"the output directory; the result gives each path, a JSON sidecar with the request, usage metadata, and a small " +
 			"preview of each image. Tips: describe the scene in sentences rather than keywords, put text to render in quotes, " +
 			"set the shape with aspect_ratio and the resolution with image_size (up to 8K), and use background " +
@@ -96,6 +97,7 @@ func init() {
 		Examples: []tool.Example{
 			{Title: "A widescreen scene", Args: `{"prompt":"A rain-soaked cyberpunk alley at night, lit by a neon sign reading \"NOODLES\", in 90s anime cel style","aspect_ratio":"16:9","image_size":"2K"}`},
 			{Title: "A transparent sprite", Args: `{"prompt":"A single glowing green potion bottle, pixel art, centered","background":"transparent","aspect_ratio":"1:1","output_subdir":"sprites","output_name":"potion"}`},
+			{Title: "A scene in layers, for parallax", Args: `{"prompt":"A harbour tavern at dusk as 4 separate full-canvas layers: the sky and sea; the tavern; the pier with barrels; a fisherman in front. Keep every element at its exact position and scale. Don't re-center, enlarge or crop any layer.","aspect_ratio":"16:9","image_size":"2K","output_format":"png","thinking_level":"high","output_name":"harbour"}`},
 			{Title: "An editable SVG poster", Args: `{"prompt":"A minimalist travel poster for a harbour town, titled \"PORT ELLERY\"","svg":true,"aspect_ratio":"3:4"}`},
 		},
 		Model:       imageModel,
@@ -108,7 +110,8 @@ func init() {
 		Title: "Edit image / generate from references (Google)",
 		Description: "Edit an image, or make a new one guided by up to 14 reference images (characters, objects, style), with " +
 			"a Google Gemini image model (Nano Banana), directly or through a simple-llm-proxy. Same idea as image_edit, which " +
-			"uses OpenAI. Give local file paths. Use mask (white = repaint) to limit the edit to one area. Output is saved like " +
+			"uses OpenAI and is the usual choice; use this one to split a picture into layers, or to change one transparent layer " +
+			"and keep its alpha (Nano Banana 3). image_guide shows how. Give local file paths. Use mask (white = repaint) to limit the edit to one area. Output is saved like " +
 			"google_image_generate.",
 		Aliases:  []string{"gedit"},
 		Provider: upstream.Google,
@@ -118,6 +121,8 @@ func init() {
 		Examples: []tool.Example{
 			{Title: "Change one thing", Args: `{"prompt":"Give the knight in image 1 a lantern and make it night. Keep the face and armour the same.","images":["~/art/knight.png"]}`},
 			{Title: "Combine references", Args: `{"prompt":"The character from image 1 wearing the armour from image 2, full body, plain background","images":["hero.png","armour-sheet.png"],"aspect_ratio":"2:3"}`},
+			{Title: "Split a picture into layers", Args: `{"prompt":"Decompose this picture into 3 full-canvas registered layers: the background with the figures removed and filled in, the keeper, and the counter.","images":["tavern.png"],"output_format":"png","thinking_level":"high"}`},
+			{Title: "Change one layer", Args: `{"prompt":"Make the keeper's apron red. Keep the silhouette, position and transparency.","images":["tavern-layers-2.png"],"background":"transparent"}`},
 			{Title: "Repaint a masked area", Args: `{"prompt":"Replace the sky with a stormy sunset","images":["street.png"],"mask":"street-sky-white.png"}`},
 		},
 		Model:       imageModel,

@@ -6,6 +6,7 @@ import (
 
 	"github.com/pridkett/mediagen/internal/config"
 	"github.com/pridkett/mediagen/internal/errs"
+	"github.com/pridkett/mediagen/internal/guide"
 )
 
 type topic struct {
@@ -41,6 +42,7 @@ func init() {
 		{"mcp", "Using mediagen from Claude Code, Claude Desktop, Codex, ChatGPT", mcpText},
 		{"payloads", "How to pass arguments: files, stdin, inline JSON, -p, --set", payloadsText},
 		{"output", "Where files go, naming, sidecars, previews, the JSON result", outputText},
+		{"images", "Which image tool to use, editing step by step, layers, masks", guide.Images},
 		{"models", "How the model for each tool is chosen", modelsText},
 		{"library", "The media library: finding, tagging and reusing media made earlier", libraryText},
 		{"manifests", "Game manifests: import, export into a game, pools, raw-take zips", manifestsText},
@@ -701,9 +703,10 @@ Each generation tool has a "model" argument. When it is omitted:
                   gemini-nano-banana-3, music_v2,
                   eleven_text_to_sound_v3, eleven_multilingual_v2)
   proxy mode:  1. $MEDIAGEN_<KIND>_MODEL or [models] <kind>
-               2. the first alias the key may use that suits the tool:
+               2. an alias the key may use that suits the tool:
                     image_generate, image_edit
-                                  names containing gpt-image, dall-e, chatgpt-image
+                                  names containing gpt-image, dall-e, chatgpt-image;
+                                  the newest Sunburst first
                     google_image tools
                                   names containing nano-banana, or gemini and image
                                   (not openrouter); Nano Banana 3 first
