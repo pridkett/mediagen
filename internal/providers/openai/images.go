@@ -46,8 +46,8 @@ func init() {
 			"a JSON sidecar with the request, usage metadata, and a small preview of each image. " +
 			"Tips: state the medium and style explicitly, put any text to render in quotes, use background " +
 			"\"transparent\" with png/webp for sprites and icons, and use size to set the aspect ratio. " +
-			"To change the result, pass its path to image_edit instead of generating again. For a scene in separate layers use " +
-			"google_image_generate; image_guide has more.",
+			"To change the result, pass its path to image_edit instead of generating again. image_guide shows how to split a " +
+			"scene into layers.",
 		Aliases:  []string{"image", "img"},
 		Provider: upstream.OpenAI,
 		Endpoint: "POST /v1/images/generations",

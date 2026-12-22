@@ -26,7 +26,7 @@ quick drafts.
 
 Use a Google tool (Nano Banana 3) when you need something the others don't do:
 
-  separate layers            google_image_generate or google_image_edit
+  layers in one call         google_image_generate or google_image_edit
   edit one layer, keep alpha google_image_edit
   2K/4K/8K enlargement       google_image_upscale (nothing else changes)
 
@@ -50,7 +50,7 @@ list_models shows whether they can be used here.
   - A different take of the same idea, rather than a change: library_variant.
     With "reference" it keeps the character or style.
 
-# Layers (gemini-nano-banana-3 only)
+# Layers in one call (Nano Banana 3 only)
 
 One call can return a scene as 3 to 6 layers: a backdrop, then transparent
 PNGs, all the size of the full picture and lined up, so they stack as they are.
@@ -78,6 +78,21 @@ To change one layer, pass just that file to google_image_edit with "background":
 "transparent": "Turn the brass lantern to green copper. Keep the silhouette,
 position and transparency." Then stack the files again, back to front, in the
 game or with an image tool; mediagen doesn't flatten layers.
+
+# Layers with image_edit (OpenAI)
+
+Make the full scene first, then one image_edit call per layer, each on the full
+scene and with "size" set to the scene's size:
+
+  - Backdrop, "background": "opaque": "Remove the tavern, the pier and the
+    fisherman. Fill in what was behind them. Keep everything else as it is."
+  - Every other layer, "background": "transparent": "Isolate only the
+    fisherman. Keep him at exactly the same position and size on the same full
+    canvas; do not re-center, enlarge or crop. Hard, crisp edges: no glow, haze
+    or shadow around him."
+
+Then change single layers the same way. Without the line about edges, a figure
+holding a light can come back with a glow painted around it.
 
 # Transparency and text
 
