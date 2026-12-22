@@ -97,11 +97,11 @@ func parseLive(s string) (map[string]bool, error) {
 			for _, k := range diag.LiveNames {
 				out[k] = true
 			}
-		case "sfx", "image", "google_image", "music", "speech":
+		case "sfx", "image", "image_edit", "google_image", "google_image_edit", "music", "speech":
 			out[p] = true
 		case "":
 		default:
-			return nil, usageErr("--live: unknown check %q", p).Hint("use a comma list of sfx, image, google_image, music, speech, or all")
+			return nil, usageErr("--live: unknown check %q", p).Hint("use a comma list of sfx, image, image_edit, google_image, google_image_edit, music, speech, or all")
 		}
 	}
 	return out, nil

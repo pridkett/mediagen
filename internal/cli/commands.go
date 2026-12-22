@@ -81,7 +81,7 @@ func init() {
 				"is one short line (needs a voice: MEDIAGEN_DOCTOR_VOICE_ID). Every failed step says why and how to fix it. " +
 				"Exit code is 0 when everything checked passes. See `mediagen help testing`.",
 			Flags: []flagDoc{
-				{"--live", "TOOLS", "Also run real generations: comma list of sfx,image,music,speech, or \"all\". Default: none."},
+				{"--live", "TOOLS", "Also run real generations: comma list of sfx, image, image_edit (makes an image, then edits it), google_image, google_image_edit, music, speech, or \"all\". Default: none."},
 				{"--out", "DIR", "Where --live writes its files (default: a temp directory)."},
 			},
 			Examples: []string{"mediagen doctor", "mediagen doctor --live sfx", "mediagen doctor --mode direct --live sfx,image", "mediagen doctor --json"},

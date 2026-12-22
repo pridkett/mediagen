@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/pridkett/mediagen/internal/config"
@@ -85,7 +86,7 @@ func FailedSettings(err error, emit func(Check)) Report {
 }
 
 // LiveNames are the tiny generations doctor can make.
-var LiveNames = []string{"sfx", "image", "google_image", "music", "speech"}
+var LiveNames = []string{"sfx", "image", "image_edit", "google_image", "google_image_edit", "music", "speech"}
 
 // Run checks everything. live names the tiny generations to make (see
 // LiveNames); outDir is where they go ("" = a temp dir). emit, if
@@ -215,7 +216,8 @@ func Run(ctx context.Context, env *tool.Env, live map[string]bool, outDir string
 			if !live[name] {
 				continue
 			}
-			payload, t := livePayload(name)
+			base, isEdit := strings.CutSuffix(name, "_edit")
+			payload, t := livePayload(base)
 			if t == nil {
 				continue
 			}
@@ -227,7 +229,7 @@ func Run(ctx context.Context, env *tool.Env, live map[string]bool, outDir string
 				d.add(Check{Step: "live", Status: "skip", Message: name + ": its endpoint failed the checks above"})
 				continue
 			}
-			if name == "google_image" { // optional, so a proxy without it is not a failure
+			if base == "google_image" { // optional, so a proxy without it is not a failure
 				if _, _, err := t.ResolveModel(ctx, env, ""); err != nil {
 					d.add(Check{Step: "live", Status: "skip", Message: name + ": " + errs.As(err).Message})
 					continue
@@ -235,6 +237,9 @@ func Run(ctx context.Context, env *tool.Env, live map[string]bool, outDir string
 			}
 			start := time.Now()
 			res, err := t.Call(ctx, env, payload)
+			if err == nil && isEdit { // edit the image just made, as an agent would
+				res, err = editLive(ctx, env, base, res.Files[0].Path)
+			}
 			if err != nil {
 				d.fromErr("live", err)
 				continue
@@ -268,6 +273,17 @@ func health(ctx context.Context, u string, timeout time.Duration) Check {
 			Hints: []string{"the server is up but /health is not healthy; the proxy's admin status page has details"}}
 	}
 	return Check{Step: "server", Status: "ok", Message: fmt.Sprintf("%s is up (%s)", u, time.Since(start).Round(time.Millisecond))}
+}
+
+// editLive changes a generated image with the same provider's edit tool.
+func editLive(ctx context.Context, env *tool.Env, generator, path string) (*tool.Result, error) {
+	args := map[string]any{"prompt": "Make the floppy disk red. Change nothing else.", "images": []string{path}, "output_name": "doctor-" + generator + "-edited"}
+	if generator == "image" {
+		args["quality"], args["size"] = "low", "1024x1024"
+	}
+	t, _ := tool.Get(generator + "_edit")
+	b, _ := json.Marshal(args)
+	return t.Call(ctx, env, b)
 }
 
 func livePayload(name string) (json.RawMessage, *tool.Tool) {
