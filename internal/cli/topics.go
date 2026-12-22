@@ -58,7 +58,8 @@ failed and how to fix it, and exits 0 only when everything passed:
 
   $ mediagen doctor                    # settings, keys, server, auth, models
   $ mediagen doctor --live sfx         # plus one real 0.5 s sound (costs a little)
-  $ mediagen doctor --live all         # sfx, image, google_image, music (3 s), speech
+  $ mediagen doctor --live image_edit  # make an image, then edit it (google_image_edit for Google)
+  $ mediagen doctor --live all         # all of these: sfx, image, music, speech and the rest
   $ mediagen doctor --json             # the same, as data for scripts and agents
 
 What doctor checks, in order:

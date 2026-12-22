@@ -17,8 +17,8 @@ func init() {
 			"fails with a config, auth or network error; each failed check carries hints on how to fix it.",
 		Aliases: []string{"check"},
 		Schema: []byte(`{"type":"object","additionalProperties":false,"properties":{
-  "live":{"type":"array","items":{"type":"string","enum":["sfx","image","google_image","music","speech"]},"uniqueItems":true,
-    "description":"Also make tiny real generations, which cost a little: sfx = a 0.5 s sound, image = one low-quality 1024px image (OpenAI), google_image = one 1K image (Google), music = 3 s, speech = one short line (needs MEDIAGEN_DOCTOR_VOICE_ID). Files go to a temp directory. Default: none."}}}`),
+  "live":{"type":"array","items":{"type":"string","enum":["sfx","image","image_edit","google_image","google_image_edit","music","speech"]},"uniqueItems":true,
+    "description":"Also make tiny real generations, which cost a little: sfx = a 0.5 s sound, image = one low-quality 1024px image (OpenAI), google_image = one 1K image (Google), image_edit and google_image_edit = make an image, then edit it, music = 3 s, speech = one short line (needs MEDIAGEN_DOCTOR_VOICE_ID). Files go to a temp directory. Default: none."}}}`),
 		ReadOnly: true,
 		Output:   "JSON {ok, checks:[{step, status (ok|fail|warn|skip), message, details, hints}]}.",
 		Examples: []tool.Example{{Title: "Free check", Args: `{}`}, {Title: "Plus a real 0.5 s sound", Args: `{"live":["sfx"]}`}},
