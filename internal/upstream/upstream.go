@@ -1,6 +1,6 @@
 // Package upstream sends requests either through simple-llm-proxy (the
 // normal case: one app key, the proxy holds the provider keys) or straight to
-// OpenAI and ElevenLabs with their own keys ("direct" mode). Providers use the
+// OpenAI, Google and ElevenLabs with their own keys ("direct" mode). Providers use the
 // same paths either way; only the base URL, auth header and model naming
 // differ.
 package upstream
@@ -36,7 +36,11 @@ type Provider string
 const (
 	OpenAI     Provider = "openai"
 	ElevenLabs Provider = "elevenlabs"
+	Google     Provider = "google"
 )
+
+// DirectProviders lists the providers called directly in direct mode.
+var DirectProviders = []Provider{OpenAI, Google, ElevenLabs}
 
 // Endpoint is where one provider's requests go in the current mode.
 type Endpoint struct {
@@ -45,7 +49,7 @@ type Endpoint struct {
 	BaseURL  string      `json:"base_url"`
 	// KeyVar is the variable holding the key for this endpoint.
 	KeyVar string `json:"key_var"`
-	// AuthHeader is "Authorization" (Bearer) or "xi-api-key".
+	// AuthHeader is "Authorization" (Bearer), "xi-api-key" or "x-goog-api-key".
 	AuthHeader string `json:"auth_header"`
 }
 
@@ -77,6 +81,9 @@ func (c *Client) Endpoint(p Provider) Endpoint {
 	if p == ElevenLabs {
 		return Endpoint{Provider: p, Mode: config.ModeDirect, BaseURL: c.cfg.ElevenLabsURL, KeyVar: "MEDIAGEN_ELEVENLABS_API_KEY", AuthHeader: "xi-api-key"}
 	}
+	if p == Google {
+		return Endpoint{Provider: p, Mode: config.ModeDirect, BaseURL: c.cfg.GoogleURL, KeyVar: "MEDIAGEN_GOOGLE_API_KEY", AuthHeader: "x-goog-api-key"}
+	}
 	return Endpoint{Provider: p, Mode: config.ModeDirect, BaseURL: c.cfg.OpenAIURL, KeyVar: "MEDIAGEN_OPENAI_API_KEY", AuthHeader: "Authorization"}
 }
 
@@ -89,7 +96,7 @@ func (c *Client) checkURL(p Provider) error {
 		With("mode", fmt.Sprintf("%s (%s)", c.cfg.Mode, c.cfg.ModeReason)).
 		With("config file", config.Path()).
 		Hint("put url = \"https://your-proxy.example.com\" under [proxy] in the config file, or export MEDIAGEN_PROXY_URL (base URL only)").
-		Hint("or use direct mode (the default): remove mode = \"proxy\" / MEDIAGEN_MODE, or pass --mode direct, with OpenAI / ElevenLabs keys set").
+		Hint("or use direct mode (the default): remove mode = \"proxy\" / MEDIAGEN_MODE, or pass --mode direct, with OpenAI / Google / ElevenLabs keys set").
 		Hint("`mediagen help config` lists every setting")
 }
 
@@ -132,12 +139,12 @@ func (c *Client) Key(p Provider) (string, error) {
 	if ep.Mode == config.ModeProxy {
 		e.With("config file", config.Path()).
 			Hint("put key = \"...\" under [proxy] in the config file, or export MEDIAGEN_PROXY_KEY=<app key> (SIMPLE_LLM_PROXY_KEY and ELEVENLABS_PROXY_KEY also work)").
-			Hint("or use direct mode (the default) with OpenAI / ElevenLabs keys")
+			Hint("or use direct mode (the default) with OpenAI / Google / ElevenLabs keys")
 	} else {
 		e.With("provider", string(p))
 		e.With("config file", config.Path())
 		e.Hint("put api_key = \"...\" under [%s] in the config file (`mediagen config init` creates it)", p).
-			Hint("or export %s=<key> (or the plain %s)", ep.KeyVar, strings.TrimPrefix(ep.KeyVar, "MEDIAGEN_")).
+			Hint("or export %s=<key> (or the plain %s)", ep.KeyVar, config.PlainName(ep.KeyVar)).
 			Hint("or go through a simple-llm-proxy instead: mode = \"proxy\" with [proxy] url and key set")
 	}
 	return "", e.Hint("`mediagen config` shows every setting and where it came from; `mediagen help config` documents them")
@@ -290,18 +297,34 @@ func (c *Client) Models(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
-// ParseModelList reads {"data":[{"id":...}]} (OpenAI and the proxy) or
-// [{"model_id":...}] (ElevenLabs).
+// ModelsPath is where a provider lists its models. The proxy answers
+// /v1/models for all of them.
+func (c *Client) ModelsPath(p Provider) string {
+	if c.Direct() && p == Google {
+		return "/v1beta/models?pageSize=1000"
+	}
+	return "/v1/models"
+}
+
+// ParseModelList reads {"data":[{"id":...}]} (OpenAI and the proxy),
+// {"models":[{"name":"models/..."}]} (Google) or [{"model_id":...}]
+// (ElevenLabs).
 func ParseModelList(body []byte) ([]string, error) {
 	var list struct {
 		Data []struct {
 			ID string `json:"id"`
 		} `json:"data"`
+		Models []struct {
+			Name string `json:"name"`
+		} `json:"models"`
 	}
 	var ids []string
 	if err := json.Unmarshal(body, &list); err == nil {
 		for _, m := range list.Data {
 			ids = append(ids, m.ID)
+		}
+		for _, m := range list.Models {
+			ids = append(ids, strings.TrimPrefix(m.Name, "models/"))
 		}
 	} else {
 		var el []struct {
@@ -365,6 +388,9 @@ func (ep Endpoint) urlVar() string {
 	if ep.Provider == ElevenLabs {
 		return "MEDIAGEN_ELEVENLABS_BASE_URL"
 	}
+	if ep.Provider == Google {
+		return "MEDIAGEN_GOOGLE_BASE_URL"
+	}
 	return "MEDIAGEN_OPENAI_BASE_URL"
 }
 
@@ -376,7 +402,10 @@ func isTimeout(err error) bool {
 func httpError(ep Endpoint, method, u, op string, resp *http.Response, body []byte, elapsed time.Duration) *errs.Error {
 	msg, code := errorMessage(body)
 	kind := errs.Upstream
-	if resp.StatusCode == 401 || resp.StatusCode == 403 {
+	lower := strings.ToLower(msg + " " + code)
+	// Google answers a bad key with 400.
+	badKey := resp.StatusCode == 401 || resp.StatusCode == 400 && strings.Contains(lower, "api key")
+	if badKey || resp.StatusCode == 403 {
 		kind = errs.Auth
 	}
 	who := "the proxy"
@@ -402,9 +431,8 @@ func httpError(ep Endpoint, method, u, op string, resp *http.Response, body []by
 	if msg == "" {
 		e.With("body", truncate(strings.TrimSpace(string(body)), 600))
 	}
-	lower := strings.ToLower(msg + " " + code)
 	switch {
-	case resp.StatusCode == 401:
+	case badKey:
 		e.Hint("the key in %s was rejected: it may be mistyped, revoked, or for a different server", ep.KeyVar)
 		if ep.Mode == config.ModeProxy {
 			e.Hint("create or check app keys in the simple-llm-proxy admin UI (%s)", ep.BaseURL)
@@ -442,11 +470,16 @@ func httpError(ep Endpoint, method, u, op string, resp *http.Response, body []by
 
 // errorMessage pulls a message and code out of the common error shapes:
 // {"error":{"message","code","type"}}, {"error":"..."}, {"detail":{"message","status"}},
-// {"detail":[{"msg","loc"}]} and {"message":...}.
+// {"detail":[{"msg","loc"}]} and {"message":...}. Google sometimes wraps the
+// first in a one-element array.
 func errorMessage(body []byte) (msg, code string) {
 	var v map[string]any
 	if json.Unmarshal(body, &v) != nil {
-		return "", ""
+		var list []map[string]any
+		if json.Unmarshal(body, &list) != nil || len(list) == 0 {
+			return "", ""
+		}
+		v = list[0]
 	}
 	pick := func(m map[string]any) (string, string) {
 		s, _ := m["message"].(string)

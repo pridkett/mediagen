@@ -4,17 +4,22 @@
 #
 # This file can hold API keys: keep it private (mediagen creates it as 0600).
 
-# direct: call OpenAI and ElevenLabs with your own keys (the default).
+# direct: call OpenAI, Google and ElevenLabs with your own keys (the default).
 # proxy:  send everything through a simple-llm-proxy with one app key.
 mode = "direct"
 
 # output_dir = "~/mediagen"
 # timeout = "10m"
 
-[openai]          # direct mode, image tools
+[openai]          # direct mode, image_generate and image_edit
 # api_key = "sk-..."
 # api_key_file = "~/.config/mediagen/openai.key"   # or keep the key in its own file
 # base_url = "https://api.openai.com"
+
+[google]          # direct mode, google_image tools (a Gemini API key)
+# api_key = "..."
+# api_key_file = "~/.config/mediagen/google.key"
+# base_url = "https://generativelanguage.googleapis.com"
 
 [elevenlabs]      # direct mode, audio tools
 # api_key = "..."
@@ -28,6 +33,7 @@ mode = "direct"
 
 [models]          # default model per tool; provider ids in direct mode, aliases in proxy mode
 # image = "gpt-image-2.6-sunburst"
+# google_image = "gemini-nano-banana-3"
 # music = "music_v2"
 # sfx = "eleven_text_to_sound_v3"
 # speech = "eleven_multilingual_v2"

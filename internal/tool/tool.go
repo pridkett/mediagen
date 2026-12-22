@@ -1,5 +1,5 @@
 // Package tool is mediagen's core: a registry of self-describing tools that
-// both the MCP server and the CLI call. A provider (OpenAI images, ElevenLabs,
+// both the MCP server and the CLI call. A provider (OpenAI and Google images, ElevenLabs,
 // later ComfyUI workflows) adds tools with Register; nothing else in the
 // program knows which providers exist.
 package tool
@@ -79,6 +79,9 @@ type ModelSpec struct {
 	Env string
 	// Match picks candidate aliases from the proxy's GET /v1/models, best first.
 	Match func(alias string) bool
+	// Prefer ranks the matching aliases when no model is named: the first
+	// entry that some alias contains wins. Empty takes the first match.
+	Prefer []string
 	// Hint describes what kind of alias to pass (proxy mode).
 	Hint string
 	// DirectDefault is the provider model id used in direct mode.
@@ -179,7 +182,7 @@ var (
 		if len(m.DirectChoices) > 0 {
 			d += ", e.g. " + strings.Join(m.DirectChoices, ", ")
 		}
-		d += ". If omitted: $" + m.Env + ", else (proxy) the first matching alias this key may use. " +
+		d += ". If omitted: $" + m.Env + ", else (proxy) a matching alias this key may use. " +
 			"Call list_models to see the aliases."
 		return map[string]any{"type": "string", "minLength": 1, "description": d}
 	}
@@ -462,10 +465,15 @@ func (t *Tool) ResolveModel(ctx context.Context, env *Env, explicit string) (mod
 		}
 		return "", "", e
 	}
-	for _, m := range models {
-		if t.Model.Match(m) {
-			return m, "first matching alias from the proxy", nil
+	if matching := t.MatchingModels(models); len(matching) > 0 {
+		for _, want := range t.Model.Prefer {
+			for _, m := range matching {
+				if strings.Contains(strings.ToLower(m), want) {
+					return m, "best matching alias from the proxy", nil
+				}
+			}
 		}
+		return matching[0], "first matching alias from the proxy", nil
 	}
 	return "", "", errs.New(errs.Config, "no model alias for %s: this proxy key has none that looks right", t.Name).
 		With("aliases_on_key", strings.Join(models, ", ")).

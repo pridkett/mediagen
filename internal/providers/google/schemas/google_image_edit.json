@@ -1,0 +1,62 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["prompt", "images"],
+  "properties": {
+    "prompt": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What to change, or what to make from the reference images. Refer to images by order (\"the character in image 1, wearing the armor from image 2\"). Say what must stay the same."
+    },
+    "images": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 14,
+      "items": {"type": "string", "minLength": 1},
+      "description": "Local file paths (png, jpeg, webp, heic or heif) of the images to edit or use as references; up to 14 (with mask, up to 13). The first image is the one edited when a mask is given. Google suggests at most 10 objects and 4 characters. ~ is expanded."
+    },
+    "mask": {
+      "type": "string",
+      "minLength": 1,
+      "description": "gemini-nano-banana-3 only. Local path to a PNG the same size as the first image: white marks the area to repaint, black is kept. This is not the same as image_edit's mask, where transparent marks the area. The first image must be at least 512x512 and no larger than about 2K."
+    },
+    "aspect_ratio": {
+      "type": "string",
+      "enum": ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9", "1:4", "4:1", "1:8", "8:1"],
+      "description": "Shape of the image. Default: chosen from the input images. 1:4, 4:1, 1:8 and 8:1 don't work on gemini-3-pro-image or gemini-2.5-flash-image."
+    },
+    "image_size": {
+      "type": "string",
+      "enum": ["512", "1K", "2K", "4K", "8K"],
+      "default": "1K",
+      "description": "Resolution (uppercase K). Larger costs more. 8K: gemini-nano-banana-3 only. 512: gemini-3.1-flash-image only. gemini-3.1-flash-lite-image: 1K only. gemini-2.5-flash-image: leave this out. With a mask, at most 2K."
+    },
+    "background": {
+      "type": "string",
+      "enum": ["auto", "transparent", "opaque"],
+      "default": "auto",
+      "description": "gemini-nano-banana-3 only. transparent gives a PNG with real alpha (e.g. to cut a subject out); it can't be combined with output_format jpeg."
+    },
+    "output_format": {
+      "type": "string",
+      "enum": ["png", "jpeg"],
+      "description": "File format. Default: the model chooses (usually jpeg for opaque images, png for transparent ones)."
+    },
+    "thinking_level": {
+      "type": "string",
+      "enum": ["minimal", "medium", "high"],
+      "description": "How much the model plans before drawing. Default: medium on Nano Banana 3 and 2.1, minimal on gemini-3.1-flash-image and flash-lite-image (which take only minimal and high)."
+    },
+    "n": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10,
+      "default": 1,
+      "description": "How many images to make. Google's API has no such setting, so mediagen sends the request n times, one after another; each is billed."
+    },
+    "extra": {
+      "type": "object",
+      "description": "Escape hatch: extra fields merged into the Interactions API request body (nested objects are merged, not replaced), for API parameters newer than this schema. Fields here override the ones above."
+    }
+  }
+}

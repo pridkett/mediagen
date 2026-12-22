@@ -39,7 +39,7 @@ type command struct {
 // globalFlags work with every command.
 var globalFlags = []flagDoc{
 	{"--json", "", "Machine-readable output. Compact on a pipe; indented and coloured on a terminal. Errors become {\"error\":{...}} on stdout."},
-	{"--mode", "MODE", "direct (the default: OpenAI/ElevenLabs with your own keys) or proxy (through a simple-llm-proxy). Overrides MEDIAGEN_MODE and the config file."},
+	{"--mode", "MODE", "direct (the default: OpenAI/Google/ElevenLabs with your own keys) or proxy (through a simple-llm-proxy). Overrides MEDIAGEN_MODE and the config file."},
 	{"--color / --no-color", "", "Force colour on or off. Default: on when the stream is a terminal and NO_COLOR is unset."},
 	{"-h, --help", "", "Show help for the command (or tool) instead of running it."},
 }
@@ -368,6 +368,8 @@ func runConfig(ctx context.Context, args []string) error {
 			val = cfg.ProxyURL
 		case "MEDIAGEN_OPENAI_BASE_URL":
 			val = cfg.OpenAIURL
+		case "MEDIAGEN_GOOGLE_BASE_URL":
+			val = cfg.GoogleURL
 		case "MEDIAGEN_ELEVENLABS_BASE_URL":
 			val = cfg.ElevenLabsURL
 		case "MEDIAGEN_MODE":

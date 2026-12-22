@@ -4,7 +4,7 @@
 // Precedence, highest first: command-line flags, environment variables, the
 // config file, built-in defaults. Values are plain strings: there is no
 // secret-manager integration and no default proxy URL. Direct mode (calling
-// OpenAI and ElevenLabs with your own keys) is the default; proxy mode is
+// OpenAI, Google and ElevenLabs with your own keys) is the default; proxy mode is
 // opt-in.
 package config
 
@@ -22,13 +22,14 @@ import (
 const (
 	DefaultOpenAIURL     = "https://api.openai.com"
 	DefaultElevenLabsURL = "https://api.elevenlabs.io"
+	DefaultGoogleURL     = "https://generativelanguage.googleapis.com"
 )
 
 // Mode says where requests go.
 type Mode string
 
 const (
-	// ModeDirect calls OpenAI and ElevenLabs directly with their own keys (the default).
+	// ModeDirect calls OpenAI, Google and ElevenLabs directly with their own keys (the default).
 	ModeDirect Mode = "direct"
 	// ModeProxy sends everything through simple-llm-proxy with one app key.
 	ModeProxy Mode = "proxy"
@@ -46,10 +47,13 @@ type Var struct {
 
 // Vars lists every setting mediagen reads.
 var Vars = []Var{
-	{Name: "MEDIAGEN_MODE", Key: "mode", Description: "direct (call OpenAI/ElevenLabs with your own keys) or proxy (everything through a simple-llm-proxy with one app key)", Default: "direct"},
+	{Name: "MEDIAGEN_MODE", Key: "mode", Description: "direct (call OpenAI/Google/ElevenLabs with your own keys) or proxy (everything through a simple-llm-proxy with one app key)", Default: "direct"},
 	{Name: "MEDIAGEN_OPENAI_API_KEY", Key: "openai.api_key", Description: "OpenAI API key (direct mode, image tools). Falls back to OPENAI_API_KEY", Secret: true},
 	{Name: "MEDIAGEN_OPENAI_API_KEY_FILE", Key: "openai.api_key_file", Description: "File holding the OpenAI API key, used when api_key is not set (keeps the key out of the config file)"},
 	{Name: "MEDIAGEN_OPENAI_BASE_URL", Key: "openai.base_url", Description: "OpenAI API base URL (direct mode)", Default: DefaultOpenAIURL},
+	{Name: "MEDIAGEN_GOOGLE_API_KEY", Key: "google.api_key", Description: "Google Gemini API key, sent as x-goog-api-key (direct mode, google_image tools). Falls back to GEMINI_API_KEY, then GOOGLE_API_KEY", Secret: true},
+	{Name: "MEDIAGEN_GOOGLE_API_KEY_FILE", Key: "google.api_key_file", Description: "File holding the Google Gemini API key, used when api_key is not set"},
+	{Name: "MEDIAGEN_GOOGLE_BASE_URL", Key: "google.base_url", Description: "Google Gemini API base URL (direct mode)", Default: DefaultGoogleURL},
 	{Name: "MEDIAGEN_ELEVENLABS_API_KEY", Key: "elevenlabs.api_key", Description: "ElevenLabs API key, sent as xi-api-key (direct mode, audio tools). Falls back to ELEVENLABS_API_KEY", Secret: true},
 	{Name: "MEDIAGEN_ELEVENLABS_API_KEY_FILE", Key: "elevenlabs.api_key_file", Description: "File holding the ElevenLabs API key, used when api_key is not set"},
 	{Name: "MEDIAGEN_ELEVENLABS_BASE_URL", Key: "elevenlabs.base_url", Description: "ElevenLabs API base URL (direct mode)", Default: DefaultElevenLabsURL},
@@ -78,7 +82,9 @@ var Vars = []Var{
 	{Name: "MEDIAGEN_COMFYUI_TOKEN", Key: "comfyui.token", Description: "Bearer token sent to ComfyUI, only if a login proxy sits in front of it", Secret: true},
 	{Name: "MEDIAGEN_COMFYUI_TOKEN_FILE", Key: "comfyui.token_file", Description: "File holding the ComfyUI bearer token, used when token is not set"},
 	{Name: "MEDIAGEN_TIMEOUT", Key: "timeout", Description: "Per-request timeout (Go duration)", Default: "10m"},
-	{Name: "MEDIAGEN_IMAGE_MODEL", Key: "models.image", Description: "Default model for image tools (OpenAI model id, or proxy alias in proxy mode)"},
+	{Name: "MEDIAGEN_IMAGE_MODEL", Key: "models.image", Description: "Default model for image_generate and image_edit (OpenAI model id, or proxy alias in proxy mode)"},
+	{Name: "MEDIAGEN_GOOGLE_IMAGE_MODEL", Key: "models.google_image", Description: "Default model for google_image_generate and google_image_edit (Gemini model id, or proxy alias)"},
+	{Name: "MEDIAGEN_GOOGLE_UPSCALE_MODEL", Key: "models.google_upscale", Description: "Default model for google_image_upscale (Gemini model id, or proxy alias)"},
 	{Name: "MEDIAGEN_MUSIC_MODEL", Key: "models.music", Description: "Default model for music_compose (ElevenLabs model_id, or proxy alias)"},
 	{Name: "MEDIAGEN_SFX_MODEL", Key: "models.sfx", Description: "Default model for sound_effect (ElevenLabs model_id, or proxy alias)"},
 	{Name: "MEDIAGEN_SPEECH_MODEL", Key: "models.speech", Description: "Default model for speech (ElevenLabs model_id, or proxy alias)"},
@@ -92,8 +98,18 @@ var fallbacks = map[string][]string{
 	"MEDIAGEN_SFX_MODEL":          {"ELEVENLABS_SFX_MODEL"},
 	"MEDIAGEN_SPEECH_MODEL":       {"ELEVENLABS_SPEECH_MODEL"},
 	"MEDIAGEN_OPENAI_API_KEY":     {"OPENAI_API_KEY"},
+	"MEDIAGEN_GOOGLE_API_KEY":     {"GEMINI_API_KEY", "GOOGLE_API_KEY"},
 	"MEDIAGEN_ELEVENLABS_API_KEY": {"ELEVENLABS_API_KEY"},
 	"MEDIAGEN_OPENAI_BASE_URL":    {"OPENAI_BASE_URL"},
+}
+
+// PlainName is the provider's own variable name for a setting
+// (MEDIAGEN_OPENAI_API_KEY -> OPENAI_API_KEY), for hints.
+func PlainName(name string) string {
+	if alt := fallbacks[name]; len(alt) > 0 {
+		return alt[0]
+	}
+	return strings.TrimPrefix(name, "MEDIAGEN_")
 }
 
 // Config is the resolved configuration.
@@ -103,6 +119,7 @@ type Config struct {
 	ProxyURL      string
 	OpenAIURL     string
 	ElevenLabsURL string
+	GoogleURL     string
 	OutputDir     string
 	LibraryRoot   string
 	Plans         []string // plan files
@@ -123,6 +140,7 @@ func Load() (*Config, error) {
 		{&c.ProxyURL, "MEDIAGEN_PROXY_URL", ""},
 		{&c.OpenAIURL, "MEDIAGEN_OPENAI_BASE_URL", DefaultOpenAIURL},
 		{&c.ElevenLabsURL, "MEDIAGEN_ELEVENLABS_BASE_URL", DefaultElevenLabsURL},
+		{&c.GoogleURL, "MEDIAGEN_GOOGLE_BASE_URL", DefaultGoogleURL},
 	} {
 		v, err := Value(u.name)
 		if err != nil {
@@ -135,8 +153,8 @@ func Load() (*Config, error) {
 			continue // the proxy URL: checked when proxy mode is used
 		}
 		v = strings.TrimRight(v, "/")
-		// accept a base that already ends in /v1
-		v = strings.TrimSuffix(v, "/v1")
+		// accept a base that already ends in /v1 (or Google's /v1beta)
+		v = strings.TrimSuffix(strings.TrimSuffix(v, "/v1"), "/v1beta")
 		if !strings.HasPrefix(v, "http://") && !strings.HasPrefix(v, "https://") {
 			return nil, errs.New(errs.Config, "%s is not an http(s) URL", u.name).
 				With("value", v).
@@ -188,7 +206,7 @@ func (c *Config) SetMode(m string) error {
 		return errs.New(errs.Config, "unknown mode %q", m).
 			With("config file", Path()).
 			Hint("use --mode direct or --mode proxy, set MEDIAGEN_MODE, or put mode = \"direct\" / \"proxy\" in the config file").
-			Hint("direct (the default) calls OpenAI/ElevenLabs with your own keys; proxy sends everything through a simple-llm-proxy")
+			Hint("direct (the default) calls OpenAI/Google/ElevenLabs with your own keys; proxy sends everything through a simple-llm-proxy")
 	}
 	return nil
 }

@@ -18,7 +18,7 @@ import (
 )
 
 // Instructions are sent to MCP clients when they connect.
-const Instructions = `mediagen generates images (OpenAI), music, sound effects and speech (ElevenLabs), calling the
+const Instructions = `mediagen generates images (OpenAI, Google), music, sound effects and speech (ElevenLabs), calling the
 providers directly or, in proxy mode, through a simple-llm-proxy.
 Every tool's input schema documents every field, enum and default of the upstream API.
 Outputs are written to files on the machine running this server; results give the absolute path,

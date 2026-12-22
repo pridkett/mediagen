@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="An MCP server and CLI that lets agents generate images with OpenAI and audio with ElevenLabs.">
+  <meta name="description" content="An MCP server and CLI that lets agents generate images with OpenAI and Google and audio with ElevenLabs.">
   <title>mediagen</title>
   <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt">
   <link rel="stylesheet" href="assets/site.css">
@@ -12,15 +12,17 @@
   <main>
     <h1>mediagen</h1>
     <p class="lead">Make it easy for any agent to generate images and sound.</p>
-    <p>mediagen is an MCP server and a command line tool. It uses OpenAI for images and ElevenLabs for music, sound effects and speech, and saves the results as files. The source is on <a href="https://github.com/pridkett/mediagen">GitHub</a>.</p>
+    <p>mediagen is an MCP server and a command line tool. It uses OpenAI and Google for images and ElevenLabs for music, sound effects and speech, and saves the results as files. The source is on <a href="https://github.com/pridkett/mediagen">GitHub</a>.</p>
 
     <h2 id="why">Why you need it</h2>
-    <p>Most of the models agents run on, Claude included, can't create images or audio. They work in text. OpenAI and ElevenLabs have models that can, but each has its own API. mediagen wraps them as MCP tools. The agent asks for a picture or a sound and gets back the path to a file. For images it also gets a small preview, so it can check what it made.</p>
+    <p>Most of the models agents run on, Claude included, can't create images or audio. They work in text. OpenAI, Google and ElevenLabs have models that can, but each has its own API. mediagen wraps them as MCP tools. The agent asks for a picture or a sound and gets back the path to a file. For images it also gets a small preview, so it can check what it made.</p>
 
     <h2 id="tools">What it can do</h2>
     <ul>
       <li><code>image_generate</code>: images from a prompt</li>
       <li><code>image_edit</code>: edit an image, or make a new one from reference images</li>
+      <li><code>google_image_generate</code>, <code>google_image_edit</code>: the same with Google's Gemini image models</li>
+      <li><code>google_image_upscale</code>: enlarge an image to 2K, 4K or 8K</li>
       <li><code>music_compose</code>: music, 3 seconds to 10 minutes</li>
       <li><code>sound_effect</code>: sound effects up to 30 seconds</li>
       <li><code>speech</code>: text to speech</li>
@@ -31,7 +33,7 @@
     <p>Files go to <code>~/mediagen</code>. Each one has a JSON file next to it with the prompt and settings used. The same tools work from the shell, for example <code>mediagen sfx "coin pickup"</code>. Run <code>mediagen help</code> for the details.</p>
 
     <h2 id="proxy">Proxy aware</h2>
-    <p>By default mediagen calls OpenAI and ElevenLabs directly with your API keys. It can also send everything through <a href="https://pridkett.github.io/simple-llm-proxy/">Simple LLM Proxy</a>. That's how I run it. The provider keys stay on the proxy, mediagen gets its own key, and the proxy logs what each request used and cost.</p>
+    <p>By default mediagen calls OpenAI, Google and ElevenLabs directly with your API keys. It can also send everything through <a href="https://pridkett.github.io/simple-llm-proxy/">Simple LLM Proxy</a>. That's how I run it. The provider keys stay on the proxy, mediagen gets its own key, and the proxy logs what each request used and cost.</p>
 
     <h2 id="config">Configuration</h2>
     <p>Install it with Go 1.26 or later:</p>
@@ -41,6 +43,9 @@
     <pre><code>[openai]
 api_key = "sk-..."
 
+[google]
+api_key = "..."
+
 [elevenlabs]
 api_key = "..."</code></pre>
     <p>You only need the key for the tools you use. To go through Simple LLM Proxy instead:</p>
@@ -49,11 +54,11 @@ api_key = "..."</code></pre>
 [proxy]
 url = "https://proxy.example.com"
 key = "..."</code></pre>
-    <p>To keep a key out of the config file, put it in a file of its own and point to it with <code>key_file</code> (or <code>api_key_file</code> for OpenAI and ElevenLabs):</p>
+    <p>To keep a key out of the config file, put it in a file of its own and point to it with <code>key_file</code> (or <code>api_key_file</code> for OpenAI, Google and ElevenLabs):</p>
     <pre><code>[proxy]
 url = "https://proxy.example.com"
 key_file = "~/.config/mediagen/proxy.key"</code></pre>
-    <p>Environment variables override the file, and <code>OPENAI_API_KEY</code> and <code>ELEVENLABS_API_KEY</code> work without a file. <code>mediagen config</code> shows what is set and where it came from. <code>mediagen doctor</code> tests the connection.</p>
+    <p>Environment variables override the file, and <code>OPENAI_API_KEY</code>, <code>GEMINI_API_KEY</code> and <code>ELEVENLABS_API_KEY</code> work without a file. <code>mediagen config</code> shows what is set and where it came from. <code>mediagen doctor</code> tests the connection.</p>
 
     <h2 id="mcp">Add it to your agent</h2>
     <p>The MCP server reads the same config file.</p>

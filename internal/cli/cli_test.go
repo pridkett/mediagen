@@ -39,6 +39,7 @@ func cleanEnv(t *testing.T) {
 	for _, k := range []string{"MEDIAGEN_PROXY_KEY", "SIMPLE_LLM_PROXY_KEY", "ELEVENLABS_PROXY_KEY", "MEDIAGEN_PROXY_URL", "SIMPLE_LLM_PROXY_URL", "ELEVENLABS_PROXY_URL",
 		"OPENAI_API_KEY", "MEDIAGEN_OPENAI_API_KEY", "ELEVENLABS_API_KEY", "MEDIAGEN_ELEVENLABS_API_KEY", "MEDIAGEN_MODE",
 		"MEDIAGEN_OPENAI_BASE_URL", "OPENAI_BASE_URL", "MEDIAGEN_ELEVENLABS_BASE_URL",
+		"GEMINI_API_KEY", "GOOGLE_API_KEY", "MEDIAGEN_GOOGLE_API_KEY", "MEDIAGEN_GOOGLE_BASE_URL", "MEDIAGEN_GOOGLE_IMAGE_MODEL", "MEDIAGEN_GOOGLE_UPSCALE_MODEL",
 		"MEDIAGEN_IMAGE_MODEL", "MEDIAGEN_SFX_MODEL", "MEDIAGEN_MUSIC_MODEL", "MEDIAGEN_SPEECH_MODEL", "ELEVENLABS_SFX_MODEL", "ELEVENLABS_MUSIC_MODEL"} {
 		t.Setenv(k, "")
 	}
@@ -449,4 +450,34 @@ func TestListVoices(t *testing.T) {
 			t.Errorf("code %d: %s", code, errOut)
 		}
 	})
+}
+
+func TestDoctorAndModelsWithGoogle(t *testing.T) {
+	cleanEnv(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1beta/models" || r.URL.Query().Get("pageSize") == "" || r.Header.Get("x-goog-api-key") != "g-key" {
+			w.WriteHeader(400)
+			io.WriteString(w, `{"error":{"code":400,"message":"API key not valid.","status":"INVALID_ARGUMENT"}}`)
+			return
+		}
+		io.WriteString(w, `{"models":[{"name":"models/gemini-nano-banana-3"},{"name":"models/gemini-3-pro-image"},{"name":"models/gemini-4-argon"}]}`)
+	}))
+	defer srv.Close()
+	t.Setenv("MEDIAGEN_GOOGLE_BASE_URL", srv.URL)
+	t.Setenv("GOOGLE_API_KEY", "g-key") // alone it is enough
+	out, _, code := run(t, "doctor", "--json")
+	if code != 0 || !strings.Contains(out, "google accepted the key") || !strings.Contains(out, "google_image_generate → gemini-nano-banana-3") {
+		t.Errorf("doctor: code %d %s", code, out)
+	}
+	out, _, _ = run(t, "models", "--json")
+	if !strings.Contains(out, `"google/gemini-3-pro-image"`) || strings.Contains(out, "argon") {
+		t.Errorf("models: %s", out)
+	}
+	t.Setenv("GEMINI_API_KEY", "wrong")
+	if out, _, code = run(t, "doctor", "--json"); code != 5 {
+		t.Errorf("doctor with a bad key: code %d %s", code, out)
+	}
+	if out, errOut, code := run(t, "gimage", "a fox", "--set", "image_size=512", "--dry-run", "--json"); code != 0 {
+		t.Errorf("--set image_size=512: code %d %s %s", code, out, errOut)
+	}
 }

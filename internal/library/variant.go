@@ -20,7 +20,7 @@ type VariantOptions struct {
 	Prompt    string         // replaces the prompt
 	PromptAdd string         // appended to the prompt
 	Set       map[string]any // fields merged over the stored request
-	Reference bool           // images: send the original to image_edit as a reference
+	Reference bool           // images: send the original to the edit tool of the same provider
 }
 
 // VariantReport lists the new takes.
@@ -79,12 +79,16 @@ func (l *Library) Plan(it *Item, o VariantOptions) (*tool.Tool, map[string]any, 
 			p = it.Prompt
 		}
 		req = map[string]any{"prompt": p, "images": []any{it.Path}}
-		for _, k := range []string{"size", "quality", "background", "output_format", "model"} {
+		keep, editor := []string{"size", "quality", "background", "output_format", "model"}, "image_edit"
+		if strings.HasPrefix(it.Tool, "google_image_") {
+			keep, editor = []string{"aspect_ratio", "image_size", "background", "output_format", "thinking_level", "model"}, "google_image_edit"
+		}
+		for _, k := range keep {
 			if v, ok := it.Request[k]; ok {
 				req[k] = v
 			}
 		}
-		toolName, main = "image_edit", "prompt"
+		toolName, main = editor, "prompt"
 	}
 	if o.Prompt != "" {
 		req[main] = o.Prompt

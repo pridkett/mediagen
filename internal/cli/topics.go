@@ -58,32 +58,40 @@ failed and how to fix it, and exits 0 only when everything passed:
 
   $ mediagen doctor                    # settings, keys, server, auth, models
   $ mediagen doctor --live sfx         # plus one real 0.5 s sound (costs a little)
-  $ mediagen doctor --live all         # sfx, image (low quality), music (3 s), speech
+  $ mediagen doctor --live all         # sfx, image, google_image, music (3 s), speech
   $ mediagen doctor --json             # the same, as data for scripts and agents
 
 What doctor checks, in order:
   1. settings: mode, URLs, output directory, the config file (same as ` + "`mediagen config`" + `)
   2. keys: each needed key is set
   3. server: each provider's API (direct) or the proxy's /health (proxy) answers
-  4. auth: GET /v1/models with the key succeeds (401/403 means a bad key)
+  4. auth: listing the models with the key succeeds (401/403 means a bad key)
   5. models: which model every tool would use, and why
   6. live (optional): tiny real generations, saved to a temp dir (or --out)
 
-# Directly against OpenAI and ElevenLabs (the default)
+# Directly against OpenAI, Google and ElevenLabs (the default)
 
-  $ mediagen config init                  # then add api_key under [openai] / [elevenlabs]
+  $ mediagen config init                  # then add api_key under [openai] / [google] / [elevenlabs]
   $ # or, without a file:
   $ export OPENAI_API_KEY=sk-...          # or MEDIAGEN_OPENAI_API_KEY
+  $ export GEMINI_API_KEY=...             # or MEDIAGEN_GOOGLE_API_KEY
   $ export ELEVENLABS_API_KEY=...         # or MEDIAGEN_ELEVENLABS_API_KEY
   $ mediagen doctor --live sfx
   $ mediagen image "a red fox" --set quality=low
+  $ mediagen gimage "A red fox asleep in the snow"
 
-You only need the key for the provider you use: image tools need OpenAI, audio
-tools need ElevenLabs. Calls bill those accounts.
+You only need the key for the provider you use: image_generate and
+image_edit need OpenAI, the google_image tools need a Gemini API key
+(https://aistudio.google.com/apikey; Nano Banana 3 needs billing turned on),
+audio tools need ElevenLabs. Calls bill those accounts.
 
 By hand with curl:
 
   $ curl -sS -H "Authorization: Bearer $OPENAI_API_KEY" https://api.openai.com/v1/models
+  $ curl -sS -H "x-goog-api-key: $GEMINI_API_KEY" https://generativelanguage.googleapis.com/v1beta/models
+  $ curl -sS -H "x-goog-api-key: $GEMINI_API_KEY" -H 'Content-Type: application/json' \
+      -d '{"model":"gemini-nano-banana-3","input":"Draw a red fox","store":false,"response_format":{"type":"image"}}' \
+      https://generativelanguage.googleapis.com/v1beta/interactions      # the image is base64 in "steps"
   $ curl -sS -H "xi-api-key: $ELEVENLABS_API_KEY" https://api.elevenlabs.io/v1/models
   $ curl -sS -H "xi-api-key: $ELEVENLABS_API_KEY" -H 'Content-Type: application/json' \
       -d '{"text":"coin pickup","duration_seconds":1,"model_id":"eleven_text_to_sound_v3"}' \
@@ -121,6 +129,16 @@ The same checks by hand with curl, if you want to rule mediagen out:
 In proxy mode "model" is the proxy alias (its model_name). A 404 model_not_found
 means the alias doesn't exist; a 403 means this app key isn't allowed to use it
 (add it to the key's allowed_models in the proxy).
+
+The google_image tools use the proxy's /v1beta/interactions route. They need an
+alias in the proxy's model_list that points at a Gemini image model through the
+gemini provider (model: gemini/gemini-nano-banana-3), and that alias in the
+key's allowed_models. An OpenRouter alias for the same model won't work:
+
+  $ curl -sS -H "Authorization: Bearer $KEY" "$URL/v1beta/models"     # the Gemini aliases this key may use
+  $ curl -sS -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+      -d '{"model":"gemini/gemini-nano-banana-3","input":"Draw a red fox","store":false,"response_format":{"type":"image"}}' \
+      "$URL/v1beta/interactions"
 
 # Testing the MCP server
 
@@ -186,6 +204,10 @@ error, so typos don't go unnoticed. A full file:
   api_key = "sk-..."
   base_url = "https://api.openai.com"
 
+  [google]
+  api_key = "..."
+  base_url = "https://generativelanguage.googleapis.com"
+
   [elevenlabs]
   api_key = "..."
   base_url = "https://api.elevenlabs.io"
@@ -196,6 +218,7 @@ error, so typos don't go unnoticed. A full file:
 
   [models]
   image = "gpt-image-2.6-sunburst"
+  google_image = "gemini-nano-banana-3"
   music = "music_v2"
   sfx = "eleven_text_to_sound_v3"
   speech = "eleven_multilingual_v2"
@@ -214,8 +237,9 @@ error, so typos don't go unnoticed. A full file:
 # Keeping keys out of the config file
 
 Each key can live in a file of its own instead: set openai.api_key_file,
-elevenlabs.api_key_file or proxy.key_file in the config file (or
-MEDIAGEN_OPENAI_API_KEY_FILE, MEDIAGEN_ELEVENLABS_API_KEY_FILE,
+google.api_key_file, elevenlabs.api_key_file or proxy.key_file in the config file (or
+MEDIAGEN_OPENAI_API_KEY_FILE, MEDIAGEN_GOOGLE_API_KEY_FILE,
+MEDIAGEN_ELEVENLABS_API_KEY_FILE,
 MEDIAGEN_PROXY_KEY_FILE). The file holds just the key; surrounding
 whitespace is ignored. Rotating the key means replacing that file only.
 
@@ -233,6 +257,7 @@ variables win over the config file.
 
   MEDIAGEN_OPENAI_API_KEY       OPENAI_API_KEY
   MEDIAGEN_OPENAI_BASE_URL      OPENAI_BASE_URL
+  MEDIAGEN_GOOGLE_API_KEY       GEMINI_API_KEY, GOOGLE_API_KEY
   MEDIAGEN_ELEVENLABS_API_KEY   ELEVENLABS_API_KEY
   MEDIAGEN_PROXY_URL            SIMPLE_LLM_PROXY_URL, ELEVENLABS_PROXY_URL
   MEDIAGEN_PROXY_KEY            SIMPLE_LLM_PROXY_KEY, ELEVENLABS_PROXY_KEY
@@ -245,7 +270,7 @@ The MEDIAGEN_ name wins when both are set.
 # Base URLs
 
 Give the base only (https://host); "/v1/..." is added per request. A trailing
-/v1 is tolerated and removed.`)
+/v1 (or /v1beta) is tolerated and removed.`)
 	return b.String()
 }
 
@@ -257,21 +282,23 @@ same; only where requests go and how models are named differ.
 # direct (the default)
 
   OpenAI tools go to https://api.openai.com (openai.base_url) with your OpenAI
-  key as a Bearer token; ElevenLabs tools go to https://api.elevenlabs.io
+  key as a Bearer token; google_image tools go to
+  https://generativelanguage.googleapis.com (google.base_url) with your Gemini
+  API key in the x-goog-api-key header; ElevenLabs tools go to https://api.elevenlabs.io
   (elevenlabs.base_url) with your ElevenLabs key in the xi-api-key header.
-  Keys come from [openai] api_key / [elevenlabs] api_key in the config file,
-  or OPENAI_API_KEY / ELEVENLABS_API_KEY. "model" is the provider's id
-  (gpt-image-2.6-sunburst, eleven_text_to_sound_v3, music_v2); each tool has a
+  Keys come from api_key under [openai], [google] and [elevenlabs] in the
+  config file, or OPENAI_API_KEY / GEMINI_API_KEY / ELEVENLABS_API_KEY. "model" is the provider's id
+  (gpt-image-2.6-sunburst, gemini-nano-banana-3, music_v2); each tool has a
   default. mediagen sends ElevenLabs' model as model_id, as that API expects.
 
 # proxy
 
   Everything goes to a simple-llm-proxy ([proxy] url / MEDIAGEN_PROXY_URL;
   required, no default) with one app key ([proxy] key / MEDIAGEN_PROXY_KEY,
-  sent as "Authorization: Bearer"). The proxy holds the OpenAI and ElevenLabs
+  sent as "Authorization: Bearer"). The proxy holds the providers'
   keys, enforces the key's allowed models and budget, and records usage.
   "model" is a proxy alias (model_name), e.g. openai/gpt-image-2.6-sunburst or
-  elevenlabs/music_v2. Without "model", each tool picks the first alias on the
+  elevenlabs/music_v2. Without "model", each tool picks an alias on the
   key that suits it (see ` + "`mediagen models`" + `).
 
 # Choosing
@@ -310,8 +337,8 @@ The server reads the same config file as the CLI, so if
   }
 
 Use an absolute path for "command": GUI apps don't get your shell's PATH.
-Without a config file, add an "env" object with OPENAI_API_KEY and
-ELEVENLABS_API_KEY (direct), or MEDIAGEN_MODE=proxy, MEDIAGEN_PROXY_URL and
+Without a config file, add an "env" object with OPENAI_API_KEY,
+GEMINI_API_KEY and ELEVENLABS_API_KEY (direct), or MEDIAGEN_MODE=proxy, MEDIAGEN_PROXY_URL and
 MEDIAGEN_PROXY_KEY (proxy). Set MEDIAGEN_CONFIG there to use another file.
 
 # What a tool call returns
@@ -451,7 +478,7 @@ call; --dry-run shows the request. New takes are saved next to the original,
 join its group with its tags, and start as candidates. role complement (the
 default) means "use beside it", for example in a pool; role replacement means
 "one of these may replace it". --reference (images) sends the original to
-image_edit so the character or style stays the same.
+image_edit (google_image_edit for an image a Google tool made) so the character or style stays the same.
 
 replace marks the old item replaced and the new one keep. With --export it
 also puts the new take into every game manifest that ships the old one,
@@ -656,7 +683,7 @@ shell, about 20 MB); the ffmpeg target adds ffmpeg on Alpine for exports:
   $ docker build -t mediagen .
   $ docker build --target ffmpeg -t mediagen:ffmpeg .
   $ docker run -p 8370:8370 -v ~/mediagen:/library \
-        -e ELEVENLABS_API_KEY -e OPENAI_API_KEY mediagen
+        -e ELEVENLABS_API_KEY -e OPENAI_API_KEY -e GEMINI_API_KEY mediagen
 
 In the image the library is /library, and the server listens on :8370.
 Settings come from environment variables, or mount a config file and point
@@ -666,13 +693,19 @@ const modelsText = `# Models
 
 Each generation tool has a "model" argument. When it is omitted:
 
-  direct mode: 1. $MEDIAGEN_<KIND>_MODEL (IMAGE, MUSIC, SFX, SPEECH),
+  direct mode: 1. $MEDIAGEN_<KIND>_MODEL (IMAGE, GOOGLE_IMAGE,
+                  GOOGLE_UPSCALE, MUSIC, SFX, SPEECH),
                   or [models] <kind> in the config file
-               2. the tool's default (gpt-image-2.6-sunburst, music_v2,
+               2. the tool's default (gpt-image-2.6-sunburst,
+                  gemini-nano-banana-3, music_v2,
                   eleven_text_to_sound_v3, eleven_multilingual_v2)
   proxy mode:  1. $MEDIAGEN_<KIND>_MODEL or [models] <kind>
                2. the first alias the key may use that suits the tool:
-                    image tools   names containing gpt-image, dall-e, chatgpt-image
+                    image_generate, image_edit
+                                  names containing gpt-image, dall-e, chatgpt-image
+                    google_image tools
+                                  names containing nano-banana, or gemini and image
+                                  (not openrouter); Nano Banana 3 first
                     music         names containing music
                     sound_effect  names containing sound or sfx
                     speech        ElevenLabs TTS ids (eleven_v3/v4, multilingual,

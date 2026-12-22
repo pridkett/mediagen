@@ -94,14 +94,14 @@ func parseLive(s string) (map[string]bool, error) {
 		p = strings.TrimSpace(strings.ToLower(p))
 		switch p {
 		case "all":
-			for _, k := range []string{"sfx", "image", "music", "speech"} {
+			for _, k := range diag.LiveNames {
 				out[k] = true
 			}
-		case "sfx", "image", "music", "speech":
+		case "sfx", "image", "google_image", "music", "speech":
 			out[p] = true
 		case "":
 		default:
-			return nil, usageErr("--live: unknown check %q", p).Hint("use a comma list of sfx, image, music, speech, or all")
+			return nil, usageErr("--live: unknown check %q", p).Hint("use a comma list of sfx, image, google_image, music, speech, or all")
 		}
 	}
 	return out, nil

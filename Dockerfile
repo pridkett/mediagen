@@ -1,7 +1,7 @@
 # mediagen in a container: `mediagen serve` with the library at /library.
 #   docker build -t mediagen .                       # distroless, no ffmpeg
 #   docker build --target ffmpeg -t mediagen:ffmpeg . # adds ffmpeg for exports
-#   docker run -p 8370:8370 -v ~/mediagen:/library -e ELEVENLABS_API_KEY -e OPENAI_API_KEY mediagen
+#   docker run -p 8370:8370 -v ~/mediagen:/library -e ELEVENLABS_API_KEY -e OPENAI_API_KEY -e GEMINI_API_KEY mediagen
 # `mediagen help web` explains the settings.
 
 FROM golang:1.26-alpine AS build

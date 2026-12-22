@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/pridkett/mediagen/internal/config"
@@ -85,8 +84,11 @@ func FailedSettings(err error, emit func(Check)) Report {
 	return d.report()
 }
 
-// Run checks everything. live names the tiny generations to make (sfx,
-// image, music, speech); outDir is where they go ("" = a temp dir). emit, if
+// LiveNames are the tiny generations doctor can make.
+var LiveNames = []string{"sfx", "image", "google_image", "music", "speech"}
+
+// Run checks everything. live names the tiny generations to make (see
+// LiveNames); outDir is where they go ("" = a temp dir). emit, if
 // set, is called as each step finishes.
 func Run(ctx context.Context, env *tool.Env, live map[string]bool, outDir string, emit func(Check)) Report {
 	d := &doctor{emit: emit}
@@ -117,9 +119,9 @@ func Run(ctx context.Context, env *tool.Env, live map[string]bool, outDir string
 			Details: libDetails, Hints: errs.As(err).Hints})
 	}
 
-	providers := []upstream.Provider{upstream.OpenAI, upstream.ElevenLabs}
+	providers := upstream.DirectProviders
 	if !env.Upstream.Direct() {
-		providers = []upstream.Provider{upstream.OpenAI} // one endpoint serves both
+		providers = []upstream.Provider{upstream.OpenAI} // one endpoint serves all
 	}
 	reachable := map[upstream.Provider]bool{}
 	missing := 0
@@ -135,11 +137,11 @@ func Run(ctx context.Context, env *tool.Env, live map[string]bool, outDir string
 			if env.Upstream.Direct() && e.Kind == errs.Config && config.Raw(ep.KeyVar) == "" {
 				missing++
 				d.add(Check{Step: "key", Status: "warn", Message: fmt.Sprintf("%s: %s is not set, so %s tools are unavailable in direct mode", label, ep.KeyVar, p),
-					Hints: []string{fmt.Sprintf("put api_key under [%s] in %s, or export %s (or %s)", p, config.Path(), ep.KeyVar, strings.TrimPrefix(ep.KeyVar, "MEDIAGEN_"))}})
+					Hints: []string{fmt.Sprintf("put api_key under [%s] in %s, or export %s (or %s)", p, config.Path(), ep.KeyVar, config.PlainName(ep.KeyVar))}})
 				if missing == len(providers) {
 					d.add(Check{Step: "key", Status: "fail", Message: "no provider key is set, so no tool can run",
 						Details: map[string]any{"kind": errs.Config},
-						Hints: []string{"`mediagen config init` writes a config file; add an OpenAI and/or ElevenLabs api_key there",
+						Hints: []string{"`mediagen config init` writes a config file; add an OpenAI, Google and/or ElevenLabs api_key there",
 							"or use a simple-llm-proxy: mode = \"proxy\" with [proxy] url and key (`mediagen help modes`)"}})
 				}
 				continue
@@ -159,16 +161,16 @@ func Run(ctx context.Context, env *tool.Env, live map[string]bool, outDir string
 				d.add(c)
 			}
 		}
-		// 4. auth: GET /v1/models
+		// 4. auth: list the models
 		start := time.Now()
-		resp, err := env.Upstream.Get(ctx, p, "doctor: list models", "/v1/models")
+		resp, err := env.Upstream.Get(ctx, p, "doctor: list models", env.Upstream.ModelsPath(p))
 		if err != nil {
 			d.fromErr("auth", err)
 			continue
 		}
 		ids, _ := upstream.ParseModelList(resp.Body)
 		reachable[p] = true
-		d.add(Check{Step: "auth", Status: "ok", Message: fmt.Sprintf("%s accepted the key (GET %s/v1/models: %d models, %s)", label, ep.BaseURL, len(ids), time.Since(start).Round(time.Millisecond))})
+		d.add(Check{Step: "auth", Status: "ok", Message: fmt.Sprintf("%s accepted the key (GET %s%s: %d models, %s)", label, ep.BaseURL, env.Upstream.ModelsPath(p), len(ids), time.Since(start).Round(time.Millisecond))})
 	}
 
 	// ComfyUI is optional: a skip or a warning, never a failure.
@@ -209,7 +211,7 @@ func Run(ctx context.Context, env *tool.Env, live map[string]bool, outDir string
 			dir = tmp
 		}
 		env.Config.OutputDir = dir
-		for _, name := range []string{"sfx", "image", "music", "speech"} {
+		for _, name := range LiveNames {
 			if !live[name] {
 				continue
 			}
@@ -224,6 +226,12 @@ func Run(ctx context.Context, env *tool.Env, live map[string]bool, outDir string
 			if env.Upstream.Direct() && !reachable[t.Provider] || !env.Upstream.Direct() && !reachable[upstream.OpenAI] {
 				d.add(Check{Step: "live", Status: "skip", Message: name + ": its endpoint failed the checks above"})
 				continue
+			}
+			if name == "google_image" { // optional, so a proxy without it is not a failure
+				if _, _, err := t.ResolveModel(ctx, env, ""); err != nil {
+					d.add(Check{Step: "live", Status: "skip", Message: name + ": " + errs.As(err).Message})
+					continue
+				}
 			}
 			start := time.Now()
 			res, err := t.Call(ctx, env, payload)
@@ -269,6 +277,8 @@ func livePayload(name string) (json.RawMessage, *tool.Tool) {
 		tn, p = "sound_effect", `{"text":"short retro 8-bit coin pickup","duration_seconds":0.5,"output_name":"doctor-sfx"}`
 	case "image":
 		tn, p = "image_generate", `{"prompt":"a small green pixel-art floppy disk icon on black","quality":"low","size":"1024x1024","output_name":"doctor-image"}`
+	case "google_image":
+		tn, p = "google_image_generate", `{"prompt":"A small green pixel-art floppy disk icon on black","aspect_ratio":"1:1","output_name":"doctor-google-image"}`
 	case "music":
 		tn, p = "music_compose", `{"prompt":"three-second cheerful chiptune jingle","music_length_ms":3000,"force_instrumental":true,"output_name":"doctor-music"}`
 	case "speech":

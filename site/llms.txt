@@ -1,6 +1,6 @@
 # mediagen
 
-> mediagen is an MCP server and command line tool, written in Go, that lets AI agents generate images (OpenAI image models), music, sound effects and speech (ElevenLabs). Results are written to files on the machine running it; each tool call returns the file paths, and image calls also return a small preview. By default it calls OpenAI and ElevenLabs directly with your own API keys; it can instead send every request through a self-hosted Simple LLM Proxy.
+> mediagen is an MCP server and command line tool, written in Go, that lets AI agents generate images (OpenAI and Google Gemini image models), music, sound effects and speech (ElevenLabs). Results are written to files on the machine running it; each tool call returns the file paths, and image calls also return a small preview. By default it calls OpenAI, Google and ElevenLabs directly with your own API keys; it can instead send every request through a self-hosted Simple LLM Proxy.
 
 The binary documents itself. Start with `mediagen help` (or `mediagen help --json` for the whole manual as JSON), `mediagen help TOOL` for a tool's fields, and `mediagen schema TOOL` for the JSON Schema the MCP server advertises. Every command accepts `--json`. Errors explain the cause and list fixes, and each error kind has its own exit code (`mediagen help errors`).
 
@@ -10,6 +10,9 @@ The MCP tool name comes first, then its CLI name.
 
 - image_generate (`image`): images from a text prompt, OpenAI gpt-image models.
 - image_edit (`edit`): edit an image or make a new one from up to 16 reference images; supports masks.
+- google_image_generate (`gimage`): images from a text prompt, Google Gemini image models (Nano Banana), up to 8K, with transparent backgrounds and layered SVG.
+- google_image_edit (`gedit`): the same models, editing an image or working from up to 14 reference images; supports masks (white = repaint).
+- google_image_upscale (`gupscale`): enlarge images to 2K, 4K or 8K without changing them.
 - music_compose (`music`): music from 3 s to 10 min, from a prompt or a section-by-section composition plan, ElevenLabs.
 - sound_effect (`sfx`): sound effects from 0.5 to 30 s, optionally loopable, ElevenLabs.
 - speech (`tts`): text to speech in an ElevenLabs voice; needs a voice_id.
@@ -30,10 +33,10 @@ The MCP tool name comes first, then its CLI name.
 
 - Config file: `~/.config/mediagen/config.toml`, or `$XDG_CONFIG_HOME/mediagen/config.toml` when XDG_CONFIG_HOME is set, or the path in `MEDIAGEN_CONFIG`. `mediagen config init` writes a commented template; `mediagen config path` prints the path.
 - Precedence: command-line flags, then environment variables, then the config file, then defaults. `mediagen config` shows every setting, its value and its source.
-- Direct mode (default): `[openai] api_key` for image tools and `[elevenlabs] api_key` for audio tools, or the `OPENAI_API_KEY` / `ELEVENLABS_API_KEY` environment variables.
+- Direct mode (default): `[openai] api_key` for image_generate and image_edit, `[google] api_key` for the google_image tools and `[elevenlabs] api_key` for audio tools, or the `OPENAI_API_KEY` / `GEMINI_API_KEY` / `ELEVENLABS_API_KEY` environment variables.
 - Proxy mode: `mode = "proxy"` with `[proxy] url` and `[proxy] key`, or `--mode proxy` with `MEDIAGEN_PROXY_URL` and `MEDIAGEN_PROXY_KEY`. There is no default proxy URL. Model names are then proxy aliases.
-- Any key can be kept in its own file: `[openai] api_key_file`, `[elevenlabs] api_key_file`, `[proxy] key_file` (or the same variable names with `_FILE`). The file holds just the key.
-- Other keys: `output_dir` (default `~/mediagen`), `timeout` (default `10m`), and `[models] image|music|sfx|speech` for per-tool default models.
+- Any key can be kept in its own file: `[openai] api_key_file`, `[google] api_key_file`, `[elevenlabs] api_key_file`, `[proxy] key_file` (or the same variable names with `_FILE`). The file holds just the key.
+- Other keys: `output_dir` (default `~/mediagen`), `timeout` (default `10m`), and `[models] image|google_image|google_upscale|music|sfx|speech` for per-tool default models.
 - [Sample config.toml](https://pridkett.github.io/mediagen/config.toml)
 
 ## MCP setup
