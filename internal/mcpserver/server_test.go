@@ -53,7 +53,7 @@ func (f *fakeProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
-		io.WriteString(w, `{"object":"list","data":[{"id":"elevenlabs/music_v2_5"},{"id":"elevenlabs/eleven_text_to_sound_v3"},{"id":"gpt-image-2.6-sunburst"},{"id":"claude-sonnet"}]}`)
+		io.WriteString(w, `{"object":"list","data":[{"id":"elevenlabs/music_v2_5"},{"id":"elevenlabs/eleven_text_to_sound_v3"},{"id":"gpt-image-2.6-flare"},{"id":"gpt-image-2.6-sunburst"},{"id":"claude-sonnet"}]}`)
 		return
 	}
 	body := map[string]any{}
@@ -263,5 +263,29 @@ func TestListModels(t *testing.T) {
 	txt := res.Content[0].(*mcp.TextContent).Text
 	if res.IsError || !strings.Contains(txt, `"model": "elevenlabs/music_v2_5"`) {
 		t.Errorf("list_models: %s", txt)
+	}
+}
+
+// Claude Code cuts server instructions and tool descriptions at 2 KB.
+func TestAgentsSeeTheAdvice(t *testing.T) {
+	cs, _, _ := setup(t)
+	in := cs.InitializeResult().Instructions
+	if len(in) > 2048 || !strings.Contains(in, "image_edit") || !strings.Contains(in, "image_guide") {
+		t.Errorf("instructions: %d bytes\n%s", len(in), in)
+	}
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range res.Tools {
+		if len(tl.Description) > 2048 {
+			t.Errorf("%s: description is %d bytes", tl.Name, len(tl.Description))
+		}
+	}
+	text := call(t, cs, "image_guide", map[string]any{}).Content[0].(*mcp.TextContent).Text
+	for _, want := range []string{"Sunburst", "layers", "white pixels are repainted"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("guide lacks %q", want)
+		}
 	}
 }

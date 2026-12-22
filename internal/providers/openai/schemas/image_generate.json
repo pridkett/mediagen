@@ -38,7 +38,7 @@
         "hd"
       ],
       "default": "auto",
-      "description": "Rendering quality; higher costs more and is slower. GPT image models: low, medium, high (auto picks). xhigh and max: gpt-image-2.5-sunburst / gpt-image-2.5-flare only. standard and hd: dall-e-3 only."
+      "description": "Rendering quality; higher costs more and is slower. GPT image models: low, medium, high (auto picks). xhigh and max: gpt-image-2.5 and later. standard and hd: dall-e-3 only."
     },
     "background": {
       "type": "string",

@@ -23,6 +23,9 @@ providers directly or, in proxy mode, through a simple-llm-proxy.
 Every tool's input schema documents every field, enum and default of the upstream API.
 Outputs are written to files on the machine running this server; results give the absolute path,
 a JSON sidecar recording the request, provider metadata, and (for images) a small preview you can look at.
+Images can be edited, not only generated: pass the path a call returned to image_edit and change one thing at a time.
+image_generate and image_edit (OpenAI) are the usual choice; the google_image tools add separate layers, edits to a
+single layer, and upscaling. Read image_guide before image work that takes more than one picture.
 Call list_models to see the models available and which each tool uses by default, and list_voices
 to find a voice_id for speech. Use output_subdir and
 output_name to organise files. Errors explain the cause and how to fix it; read the "how to fix" lines. If calls fail with config, auth or network errors, call check_connection.

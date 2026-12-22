@@ -30,6 +30,7 @@ var imageModel = &tool.ModelSpec{
 	Hint:          "Use an OpenAI image alias such as openai/gpt-image-2.6-sunburst.",
 	DirectDefault: "gpt-image-2.6-sunburst",
 	DirectChoices: []string{"gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-sunburst", "gpt-image-2", "gpt-image-1.5", "gpt-image-1-mini", "dall-e-3"},
+	Prefer:        []string{"gpt-image-2.6-sunburst", "sunburst"},
 	Match: func(m string) bool {
 		m = strings.ToLower(m)
 		return strings.Contains(m, "gpt-image") || strings.Contains(m, "dall-e") || strings.Contains(m, "chatgpt-image")
@@ -44,7 +45,9 @@ func init() {
 			"(directly, or through a simple-llm-proxy). Files are written to the output directory; the result gives each path, " +
 			"a JSON sidecar with the request, usage metadata, and a small preview of each image. " +
 			"Tips: state the medium and style explicitly, put any text to render in quotes, use background " +
-			"\"transparent\" with png/webp for sprites and icons, and use size to set the aspect ratio.",
+			"\"transparent\" with png/webp for sprites and icons, and use size to set the aspect ratio. " +
+			"To change the result, pass its path to image_edit instead of generating again. For a scene in separate layers use " +
+			"google_image_generate; image_guide has more.",
 		Aliases:  []string{"image", "img"},
 		Provider: upstream.OpenAI,
 		Endpoint: "POST /v1/images/generations",
@@ -62,8 +65,9 @@ func init() {
 	tool.Register(&tool.Tool{
 		Name:  "image_edit",
 		Title: "Edit image / generate from references (OpenAI)",
-		Description: "Edit an image, or make a new one guided by up to 16 reference images (character sheets, style " +
-			"references, products), with an OpenAI image model (directly, or through a simple-llm-proxy). Give local file paths. " +
+		Description: "Edit an image (one you just made, or any file), or make a new one guided by up to 16 reference images (character sheets, style " +
+			"references, products), with an OpenAI image model (directly, or through a simple-llm-proxy). Give local file paths, such as the path the last call returned: edit step by step, one change per call, and " +
+			"say what must stay the same. Each result is a new file. " +
 			"Use mask (transparent = repaint) for inpainting, or markup for hand-drawn guidance. Output is saved " +
 			"like image_generate.",
 		Aliases:  []string{"edit"},
@@ -73,7 +77,7 @@ func init() {
 		Output:   "Same as image_generate.",
 		Examples: []tool.Example{
 			{Title: "Restyle one image", Args: `{"prompt":"same knight, now holding a lantern, night scene","images":["~/art/knight.png"]}`},
-			{Title: "Combine references", Args: `{"prompt":"the character from image 1 wearing the armour from image 2, full body, white background","images":["hero.png","armour-sheet.png"],"input_fidelity":"high"}`},
+			{Title: "Combine references", Args: `{"prompt":"the character from image 1 wearing the armour from image 2, full body, white background","images":["hero.png","armour-sheet.png"]}`},
 			{Title: "Inpaint with a mask", Args: `{"prompt":"replace the sky with a stormy sunset","images":["street.png"],"mask":"street-sky-mask.png"}`},
 		},
 		Model:       imageModel,

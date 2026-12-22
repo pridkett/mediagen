@@ -12,6 +12,7 @@ speaks MCP) and you at the shell the same media generation tools:
 | `google_image_generate` | `gimage` | Google Gemini image models, Nano Banana (`/v1beta/interactions`) |
 | `google_image_edit` | `gedit` | Google image edits / reference images / masks (same route) |
 | `google_image_upscale` | `gupscale` | enlarge images to 2K, 4K or 8K with Nano Banana 3 (same route) |
+| `image_guide` | | advice for agents: which image tool to use, step-by-step edits, layers, masks (`mediagen help images`) |
 | `music_compose` | `music` | ElevenLabs music (`/v1/music`) |
 | `sound_effect` | `sfx` | ElevenLabs sound effects (`/v1/sound-generation`) |
 | `speech` | `tts` | ElevenLabs text to speech (`/v1/text-to-speech/{voice_id}`) |
@@ -48,7 +49,7 @@ mediagen config             # every setting, its value and where it came from
 mediagen doctor             # step-by-step connection test; --live sfx makes a real sound
 ```
 
-Topics: `testing`, `config`, `modes`, `mcp`, `payloads`, `output`, `models`, `errors`.
+Topics: `testing`, `config`, `modes`, `mcp`, `payloads`, `output`, `images`, `models`, `errors`.
 
 Every command takes `--json`: compact on a pipe, indented and coloured on a
 terminal. Errors are verbose: what failed, the request, the server's message,
